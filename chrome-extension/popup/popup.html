@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DentalSync</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      width: 300px;
+      min-height: 400px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(180deg, #ffffff 0%, #f8fffe 100%);
+    }
+
+    .popup-container {
+      padding: 20px;
+    }
+
+    .header {
+      text-align: center;
+      padding-bottom: 20px;
+      border-bottom: 1px solid #e5e7eb;
+      margin-bottom: 20px;
+    }
+
+    .logo {
+      font-size: 40px;
+      margin-bottom: 8px;
+    }
+
+    .title {
+      font-size: 22px;
+      font-weight: 700;
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      color: #6b7280;
+      font-size: 13px;
+      margin-top: 4px;
+    }
+
+    .status-card {
+      background: #f0fdf4;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+
+    .status-card.disconnected {
+      background: #fef2f2;
+    }
+
+    .status-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #10b981;
+    }
+
+    .status-dot.disconnected {
+      background: #ef4444;
+    }
+
+    .status-text {
+      font-weight: 600;
+      color: #065f46;
+    }
+
+    .status-card.disconnected .status-text {
+      color: #991b1b;
+    }
+
+    .status-info {
+      font-size: 13px;
+      color: #6b7280;
+    }
+
+    .clinic-name {
+      font-weight: 600;
+      color: #10b981;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      color: #374151;
+      margin-bottom: 6px;
+    }
+
+    .form-group input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 14px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .form-group input:focus {
+      outline: none;
+      border-color: #10b981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
+    }
+
+    .btn {
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      color: white;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+    }
+
+    .btn-secondary {
+      background: white;
+      color: #ef4444;
+      border: 1px solid #fecaca;
+      margin-top: 10px;
+    }
+
+    .btn-secondary:hover {
+      background: #fef2f2;
+    }
+
+    .error {
+      color: #ef4444;
+      font-size: 13px;
+      margin-top: 12px;
+      text-align: center;
+    }
+
+    .instructions {
+      background: #f0fdf4;
+      border-radius: 8px;
+      padding: 12px;
+      margin-top: 16px;
+    }
+
+    .instructions h4 {
+      font-size: 13px;
+      color: #065f46;
+      margin-bottom: 8px;
+    }
+
+    .instructions ol {
+      font-size: 12px;
+      color: #6b7280;
+      padding-left: 16px;
+      line-height: 1.6;
+    }
+
+    .footer {
+      text-align: center;
+      padding-top: 16px;
+      border-top: 1px solid #e5e7eb;
+      margin-top: 20px;
+    }
+
+    .footer a {
+      color: #10b981;
+      font-size: 13px;
+      text-decoration: none;
+    }
+
+    .footer a:hover {
+      text-decoration: underline;
+    }
+
+    #login-section,
+    #connected-section {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="popup-container">
+    <div class="header">
+      <div class="logo">🦷</div>
+      <div class="title">DentalSync</div>
+      <div class="subtitle">Integração WhatsApp</div>
+    </div>
+
+    <!-- Connected Section -->
+    <div id="connected-section">
+      <div class="status-card">
+        <div class="status-header">
+          <div class="status-dot"></div>
+          <span class="status-text">Conectado</span>
+        </div>
+        <div class="status-info">
+          Logado como <strong id="user-name">-</strong><br>
+          Clínica: <span class="clinic-name" id="tenant-name">-</span>
+        </div>
+      </div>
+
+      <div class="instructions">
+        <h4>📌 Como usar</h4>
+        <ol>
+          <li>Abra o <strong>WhatsApp Web</strong></li>
+          <li>O painel aparecerá à direita</li>
+          <li>Selecione uma conversa</li>
+          <li>Veja ou cadastre o paciente</li>
+        </ol>
+      </div>
+
+      <button class="btn btn-secondary" id="logout-btn">Sair da conta</button>
+    </div>
+
+    <!-- Login Section -->
+    <div id="login-section">
+      <div class="status-card disconnected">
+        <div class="status-header">
+          <div class="status-dot disconnected"></div>
+          <span class="status-text">Desconectado</span>
+        </div>
+        <div class="status-info">
+          Entre com sua conta para usar a extensão
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Email</label>
+        <input type="email" id="email" placeholder="seu@email.com">
+      </div>
+
+      <div class="form-group">
+        <label>Senha</label>
+        <input type="password" id="password" placeholder="••••••••">
+      </div>
+
+      <button class="btn btn-primary" id="login-btn">Entrar</button>
+      <div class="error" id="error-message"></div>
+    </div>
+
+    <div class="footer">
+      <a href="http://localhost/dental/public" target="_blank">Acessar sistema completo →</a>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,614 @@
+/**
+ * DentalSync - Panel Styles (Estilo Codental)
+ * Estilos do painel lateral integrado ao WhatsApp Web
+ */
+
+/* Container principal do painel - FIXO */
+#dentalsync-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 320px;
+  height: 100vh;
+  z-index: 999999;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+  font-size: 14px;
+}
+
+/* Painel interno */
+.ds-panel {
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  border-left: 1px solid #e5e7eb;
+  display: flex;
+  flex-direction: column;
+  box-shadow: -2px 0 10px rgba(0, 0, 0, 0.05);
+}
+
+/* Trial Banner */
+.ds-trial-banner {
+  background: #fef08a;
+  color: #854d0e;
+  padding: 6px 12px;
+  font-size: 11px;
+  text-align: center;
+  font-weight: 500;
+}
+
+/* Header */
+.ds-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.ds-logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ds-logo-icon {
+  font-size: 24px;
+}
+
+.ds-logo-text {
+  font-size: 18px;
+  font-weight: 600;
+  color: #10b981;
+}
+
+/* Account Menu */
+.ds-account-menu {
+  position: relative;
+}
+
+.ds-account-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #374151;
+}
+
+.ds-account-btn:hover {
+  background: #f3f4f6;
+}
+
+.ds-dropdown-arrow {
+  font-size: 8px;
+}
+
+.ds-dropdown-menu {
+  display: none;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
+  background: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  min-width: 150px;
+  z-index: 100;
+}
+
+.ds-dropdown-menu.ds-show {
+  display: block;
+}
+
+.ds-dropdown-menu a {
+  display: block;
+  padding: 10px 16px;
+  color: #374151;
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.ds-dropdown-menu a:hover {
+  background: #f9fafb;
+}
+
+/* Content */
+.ds-content {
+  flex: 1;
+  overflow-y: auto;
+  background: #f9fafb;
+}
+
+.ds-section {
+  padding: 20px 16px;
+}
+
+/* Form Groups */
+.ds-form-group {
+  margin-bottom: 16px;
+}
+
+.ds-form-group label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: #374151;
+  margin-bottom: 6px;
+}
+
+.ds-form-group input,
+.ds-form-group select,
+.ds-form-group textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 14px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+  background: white;
+}
+
+.ds-form-group input:focus,
+.ds-form-group select:focus,
+.ds-form-group textarea:focus {
+  outline: none;
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
+}
+
+.ds-form-group input[readonly] {
+  background: #f3f4f6;
+  color: #6b7280;
+}
+
+.ds-form-group textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+
+/* Buttons */
+.ds-btn {
+  padding: 12px 16px;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+}
+
+.ds-btn-full {
+  width: 100%;
+}
+
+.ds-btn-primary {
+  background: #3b82f6;
+  color: white;
+}
+
+.ds-btn-primary:hover {
+  background: #2563eb;
+}
+
+.ds-btn-success {
+  background: #10b981;
+  color: white;
+}
+
+.ds-btn-success:hover {
+  background: #059669;
+}
+
+.ds-back-link {
+  background: none;
+  border: none;
+  color: #3b82f6;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0;
+  text-decoration: none;
+}
+
+.ds-back-link:hover {
+  text-decoration: underline;
+}
+
+/* Error message */
+.ds-error {
+  color: #ef4444;
+  font-size: 13px;
+  margin-top: 12px;
+  text-align: center;
+}
+
+.ds-success {
+  color: #059669;
+  font-size: 13px;
+  margin-top: 12px;
+  text-align: center;
+}
+
+.ds-muted,
+.ds-loading-inline {
+  color: #6b7280;
+  font-size: 13px;
+  padding: 10px 0;
+}
+
+/* Login Box */
+.ds-login-box {
+  background: white;
+  padding: 24px;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+}
+
+.ds-login-box h3 {
+  text-align: center;
+  color: #111827;
+  margin-bottom: 20px;
+  font-size: 18px;
+}
+
+/* Patient Found Card */
+.ds-patient-card {
+  text-align: center;
+  padding: 20px;
+  background: white;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  margin-bottom: 16px;
+}
+
+.ds-patient-avatar-large {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  margin: 0 auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+}
+
+.ds-patient-avatar-large span {
+  color: white;
+  font-size: 32px;
+  font-weight: 600;
+}
+
+.ds-patient-avatar-large img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.ds-patient-name-large {
+  color: #111827;
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.ds-patient-phone-tag {
+  display: inline-block;
+  background: #f3f4f6;
+  color: #6b7280;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 13px;
+}
+
+.ds-debt-badge {
+  margin-top: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Appointments Section */
+.ds-appointments-section {
+  margin-top: 20px;
+}
+
+.ds-appointments-section h4 {
+  color: #374151;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.ds-appointments-list {
+  background: white;
+  border-radius: 8px;
+  border: 1px solid #e5e7eb;
+}
+
+.ds-appointment-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.ds-appointment-item:last-child {
+  border-bottom: none;
+}
+
+.ds-appointment-date {
+  color: #374151;
+  font-size: 13px;
+}
+
+.ds-appointment-status {
+  color: #10b981;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ds-alert-item {
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  margin-bottom: 8px;
+}
+
+.ds-evolution-item {
+  padding: 12px 16px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.ds-evolution-item:last-child {
+  border-bottom: none;
+}
+
+.ds-evolution-text {
+  color: #374151;
+  font-size: 13px;
+  line-height: 1.45;
+  margin-top: 4px;
+}
+
+/* Not Found Card */
+.ds-not-found-card {
+  text-align: center;
+  padding: 30px 20px;
+  background: white;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+}
+
+.ds-illustration-container {
+  margin-bottom: 20px;
+}
+
+.ds-illustration-circle {
+  width: 120px;
+  height: 120px;
+  margin: 0 auto;
+  background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.ds-illustration-icon {
+  font-size: 48px;
+  opacity: 0.7;
+}
+
+.ds-question-mark {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+  background: #10b981;
+  color: white;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: bold;
+}
+
+.ds-not-found-card h3 {
+  color: #111827;
+  font-size: 18px;
+  margin-bottom: 8px;
+}
+
+.ds-not-found-card p {
+  color: #6b7280;
+  font-size: 14px;
+  line-height: 1.5;
+  margin-bottom: 20px;
+}
+
+/* Register Form */
+.ds-register-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.ds-register-header h3 {
+  color: #111827;
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+
+/* Photo Section */
+.ds-photo-section {
+  text-align: center;
+}
+
+.ds-photo-container {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.ds-photo-upload {
+  width: 80px;
+  height: 80px;
+  border: 2px dashed #d1d5db;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  overflow: hidden;
+  position: relative;
+  background: #f9fafb;
+}
+
+.ds-photo-upload:hover {
+  border-color: #10b981;
+}
+
+.ds-photo-placeholder {
+  font-size: 28px;
+  opacity: 0.5;
+}
+
+.ds-photo-upload img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+/* Checkbox */
+.ds-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #6b7280;
+  cursor: pointer;
+}
+
+.ds-checkbox input {
+  width: 16px !important;
+  height: 16px !important;
+  cursor: pointer;
+}
+
+/* No Chat */
+.ds-no-chat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.ds-no-chat-content {
+  text-align: center;
+  padding: 40px 20px;
+}
+
+.ds-no-chat-icon {
+  font-size: 48px;
+  display: block;
+  margin-bottom: 16px;
+  opacity: 0.5;
+}
+
+.ds-no-chat-content p {
+  color: #6b7280;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Loading */
+.ds-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 60px;
+}
+
+.ds-spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid #e5e7eb;
+  border-top-color: #10b981;
+  border-radius: 50%;
+  margin-bottom: 16px;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ds-loading p {
+  color: #6b7280;
+  font-size: 14px;
+}
+
+/* Responsive */
+@media (max-width: 1400px) {
+  #dentalsync-panel {
+    width: 300px;
+  }
+}
+
+
+/* Quick Actions */
+.ds-quick-actions {
+  margin-top: 20px;
+}
+
+.ds-quick-actions h4 {
+  color: #374151;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.ds-btn-outline {
+  background: white;
+  color: #3b82f6;
+  border: 1px solid #3b82f6;
+  margin-bottom: 8px;
+}
+
+.ds-btn-outline:hover {
+  background: #eff6ff;
+}

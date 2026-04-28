@@ -1,0 +1,366 @@
+<?php
+
+namespace App\Http\Controllers\Web;
+
+use App\Http\Controllers\Controller;
+use App\Models\Paciente;
+use App\Models\Plano;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Carbon\Carbon;
+use Illuminate\Validation\Rule;
+
+class PacienteController extends Controller
+{
+    public function index(Request $request)
+    {
+        $user = Auth::user();
+        $tenantId = $user->tenant_id;
+        $now = now();
+        $today = today();
+        $monthStart = $now->copy()->startOfMonth();
+        $monthEnd = $now->copy()->endOfMonth();
+        $previousMonthStart = $monthStart->copy()->subMonth()->startOfMonth();
+        $previousMonthEnd = $monthStart->copy()->subMonth()->endOfMonth();
+        Plano::ensureDefaultsForTenant($tenantId);
+
+        // Query base
+        $query = Paciente::where('tenant_id', $tenantId);
+
+        // Busca
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(function ($q) use ($search) {
+                $q->where('nome', 'like', "%{$search}%")
+                  ->orWhere('celular', 'like', "%{$search}%")
+                  ->orWhere('cpf', 'like', "%{$search}%")
+                  ->orWhere('email', 'like', "%{$search}%");
+            });
+        }
+
+        // Filtros
+        if ($request->filled('status')) {
+            $status = $request->status;
+            if ($status === 'novo') {
+                $query->doesntHave('consultas');
+            } elseif ($status === 'ativo') {
+                $query->whereHas('consultas', fn ($q) => $q->where('data_hora', '>=', $now->copy()->subDays(90)));
+            } elseif ($status === 'inativo') {
+                $query->whereDoesntHave('consultas', fn ($q) => $q->where('data_hora', '>=', $now->copy()->subDays(90)));
+            }
+        }
+
+        if ($request->filled('preferencia')) {
+            $query->where('preferencia_lembrete', $request->preferencia);
+        }
+
+        if ($request->filled('modalidade')) {
+            if ($request->modalidade === 'plano') {
+                $query->where('modalidade_atendimento', 'plano')->whereNotNull('plano_id');
+            } elseif ($request->modalidade === 'avulso') {
+                $query->where('modalidade_atendimento', 'avulso');
+            }
+        }
+
+        if ($request->filled('consulta')) {
+            $period = $request->consulta;
+            if ($period === '7d') {
+                $query->whereHas('consultas', fn ($q) => $q->whereBetween('data_hora', [$now->copy()->subDays(7), $now]));
+            } elseif ($period === '30d') {
+                $query->whereHas('consultas', fn ($q) => $q->whereBetween('data_hora', [$now->copy()->subDays(30), $now]));
+            } elseif ($period === '90d') {
+                $query->whereHas('consultas', fn ($q) => $q->where('data_hora', '<=', $now->copy()->subDays(90)));
+            }
+        }
+
+        // Paginação
+        $patients = $query->with([
+            'consultas' => fn ($q) => $q->with(['profissional', 'atendimentoRegistro'])->orderBy('data_hora'),
+            'transacoes' => fn ($q) => $q->latest(),
+            'plano',
+        ])
+        ->latest()
+        ->paginate($request->get('per_page', 10))
+        ->withQueryString();
+
+        // Métricas
+        $totalPatients = Paciente::where('tenant_id', $tenantId)->count();
+        $activePatients = Paciente::where('tenant_id', $tenantId)
+            ->whereHas('consultas', fn ($q) => $q->where('data_hora', '>=', $now->copy()->subDays(120)))
+            ->count();
+        $activePatientsPrevious = Paciente::where('tenant_id', $tenantId)
+            ->whereHas('consultas', fn ($q) => $q->whereBetween('data_hora', [$previousMonthEnd->copy()->subDays(120), $previousMonthEnd->copy()->endOfDay()]))
+            ->count();
+
+        $birthdaysMonth = Paciente::where('tenant_id', $tenantId)
+            ->whereMonth('data_nascimento', $now->month)
+            ->count();
+        $birthdaysPrevious = Paciente::where('tenant_id', $tenantId)
+            ->whereMonth('data_nascimento', $previousMonthStart->month)
+            ->count();
+
+        $returnPending = Paciente::where('tenant_id', $tenantId)
+            ->whereHas('consultas', fn ($q) => $q->where('data_hora', '<=', $today->copy()->endOfDay()))
+            ->whereDoesntHave('consultas', fn ($q) => $q->where('data_hora', '>', $today->copy()->endOfDay()))
+            ->count();
+        $returnPendingPrevious = Paciente::where('tenant_id', $tenantId)
+            ->whereHas('consultas', fn ($q) => $q->where('data_hora', '<=', $previousMonthEnd->copy()->endOfDay()))
+            ->whereDoesntHave('consultas', fn ($q) => $q->where('data_hora', '>', $previousMonthEnd->copy()->endOfDay()))
+            ->count();
+
+        // Tendências (Lógica simplificada do Blade)
+        $totalPatientsPrevious = Paciente::where('tenant_id', $tenantId)->where('created_at', '<', $monthStart)->count();
+        
+        $trends = [
+            'total' => $this->calculateTrend($totalPatients, $totalPatientsPrevious),
+            'active' => $this->calculateTrend($activePatients, $activePatientsPrevious),
+            'birthdays' => $this->calculateTrend($birthdaysMonth, $birthdaysPrevious),
+            'returns' => $this->calculateTrend($returnPending, $returnPendingPrevious),
+        ];
+
+        // Segmentos Rápidos
+        $segments = [
+            'vip' => Paciente::where('tenant_id', $tenantId)->has('transacoes', '>=', 2)->count(),
+            'first' => Paciente::where('tenant_id', $tenantId)->has('consultas', '=', 1)->count(),
+            'inactive' => Paciente::where('tenant_id', $tenantId)
+                ->whereDoesntHave('consultas', fn ($q) => $q->where('data_hora', '>=', $now->copy()->subDays(90)))
+                ->count(),
+            'whatsapp' => Paciente::where('tenant_id', $tenantId)
+                ->where('preferencia_lembrete', 'whatsapp')
+                ->count(),
+            'post' => Paciente::where('tenant_id', $tenantId)
+                ->whereHas('consultas', fn ($q) => $q->whereBetween('data_hora', [$today->copy()->subDays(7)->startOfDay(), $today->copy()->endOfDay()]))
+                ->count(),
+            'plan' => Paciente::where('tenant_id', $tenantId)
+                ->where('modalidade_atendimento', 'plano')
+                ->whereNotNull('plano_id')
+                ->count(),
+            'single' => Paciente::where('tenant_id', $tenantId)
+                ->where('modalidade_atendimento', 'avulso')
+                ->count(),
+        ];
+
+        // Lembretes
+        $reminders = [
+            'no_return_6m' => Paciente::where('tenant_id', $tenantId)
+                ->whereHas('consultas', fn ($q) => $q->where('data_hora', '<=', $now->copy()->subMonths(6)))
+                ->whereDoesntHave('consultas', fn ($q) => $q->where('data_hora', '>', $now->copy()->subMonths(6)))
+                ->count(),
+            'incomplete' => Paciente::where('tenant_id', $tenantId)
+                ->where(function ($q) {
+                    $q->whereNull('cpf')->orWhereNull('email');
+                })
+                ->count(),
+            'upcoming_birthdays' => Paciente::where('tenant_id', $tenantId)
+                ->get()
+                ->filter(function ($p) use ($today, $now) {
+                    if (!$p->data_nascimento) return false;
+                    $bday = $p->data_nascimento->copy()->setYear($now->year);
+                    return $bday->between($today, $today->copy()->addDays(7));
+                })
+                ->count(),
+        ];
+
+        // Featured Patient (mais consultas)
+        $featuredPatient = Paciente::where('tenant_id', $tenantId)
+            ->withCount('consultas')
+            ->with([
+                'consultas' => fn ($q) => $q->with('profissional')->orderBy('data_hora'),
+                'transacoes' => fn ($q) => $q->latest(),
+                'plano',
+            ])
+            ->orderByDesc('consultas_count')
+            ->orderByDesc('updated_at')
+            ->first();
+        $planos = Plano::where('tenant_id', $tenantId)
+            ->where('ativo', true)
+            ->orderBy('nome')
+            ->get();
+
+        return view('pacientes.index', compact(
+            'patients',
+            'totalPatients',
+            'activePatients',
+            'birthdaysMonth',
+            'returnPending',
+            'trends',
+            'segments',
+            'reminders',
+            'featuredPatient',
+            'planos'
+        ));
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'nome' => 'required|string|max:255',
+            'celular' => 'required|string|max:20',
+            'cpf' => 'nullable|string|max:14',
+            'email' => 'nullable|email|max:255',
+            'data_nascimento' => 'nullable|date',
+            'preferencia_lembrete' => 'nullable|in:whatsapp,sms,email',
+            'modalidade_atendimento' => ['required', Rule::in(['avulso', 'plano'])],
+            'plano_id' => [
+                'nullable',
+                'required_if:modalidade_atendimento,plano',
+                Rule::exists('planos', 'id')->where(fn ($query) => $query->where('tenant_id', Auth::user()->tenant_id)->where('ativo', true)),
+            ],
+            'plano_inicio' => 'nullable|date',
+            'plano_fim' => 'nullable|date|after_or_equal:plano_inicio',
+            'observacoes' => 'nullable|string',
+        ]);
+
+        $validated['tenant_id'] = Auth::user()->tenant_id;
+        $validated = $this->normalizePlanData($validated);
+
+        Paciente::create($validated);
+
+        return redirect()->route('pacientes.index')->with('success', 'Paciente cadastrado com sucesso!');
+    }
+
+    public function update(Request $request, Paciente $paciente)
+    {
+        $this->authorizeTenant($paciente);
+
+        $validated = $request->validate([
+            'nome' => 'required|string|max:255',
+            'celular' => 'required|string|max:20',
+            'cpf' => 'nullable|string|max:14',
+            'email' => 'nullable|email|max:255',
+            'data_nascimento' => 'nullable|date',
+            'preferencia_lembrete' => 'nullable|in:whatsapp,sms,email',
+            'modalidade_atendimento' => ['required', Rule::in(['avulso', 'plano'])],
+            'plano_id' => [
+                'nullable',
+                'required_if:modalidade_atendimento,plano',
+                Rule::exists('planos', 'id')->where(fn ($query) => $query->where('tenant_id', Auth::user()->tenant_id)->where('ativo', true)),
+            ],
+            'plano_inicio' => 'nullable|date',
+            'plano_fim' => 'nullable|date|after_or_equal:plano_inicio',
+            'observacoes' => 'nullable|string',
+        ]);
+
+        $validated = $this->normalizePlanData($validated);
+
+        $paciente->update($validated);
+
+        return redirect()->route('pacientes.index')->with('success', 'Paciente atualizado com sucesso!');
+    }
+
+    public function show(Paciente $paciente)
+    {
+        $this->authorizeTenant($paciente);
+
+        $paciente->load([
+            'consultas' => fn ($q) => $q->with(['profissional', 'tipoConsulta', 'atendimentoRegistro'])->latest('data_hora'),
+            'transacoes' => fn ($q) => $q->latest(),
+            'plano',
+        ]);
+
+        // Última consulta com registro clínico para pegar o odontograma
+        $lastRegistration = $paciente->consultas
+            ->filter(fn($c) => $c->atendimentoRegistro !== null)
+            ->first()?->atendimentoRegistro;
+
+        // Resumo financeiro
+        $paid = (float) $paciente->transacoes->where('tipo', 'entrada')->where('status', 'pago')->sum('valor');
+        $pending = (float) $paciente->transacoes->where('tipo', 'entrada')->where('status', 'pendente')->sum('valor');
+        $financialSummary = [
+            'paid' => 'R$ ' . number_format($paid, 2, ',', '.'),
+            'pending' => 'R$ ' . number_format($pending, 2, ',', '.'),
+            'total' => 'R$ ' . number_format($paid + $pending, 2, ',', '.'),
+            'coverage' => ($paid + $pending) > 0 ? (int) round(($paid / ($paid + $pending)) * 100) : 0,
+        ];
+
+        $planos = \App\Models\Plano::where('tenant_id', Auth::user()->tenant_id)
+            ->where('ativo', true)
+            ->orderBy('nome')
+            ->get();
+
+        return view('pacientes.show', compact('paciente', 'lastRegistration', 'financialSummary', 'planos'));
+    }
+
+    public function destroy(Paciente $paciente)
+    {
+        $this->authorizeTenant($paciente);
+
+        $paciente->delete();
+
+        return redirect()->route('pacientes.index')->with('success', 'Paciente removido com sucesso!');
+    }
+
+    public function search(Request $request)
+    {
+        $tenantId = Auth::user()->tenant_id;
+        $search = $request->get('q');
+
+        if (empty($search)) {
+            return response()->json([]);
+        }
+
+        $patients = Paciente::where('tenant_id', $tenantId)
+            ->with('plano:id,nome,valor,recorrencia')
+            ->where(function ($query) use ($search) {
+                $query->where('nome', 'like', "%{$search}%")
+                    ->orWhere('celular', 'like', "%{$search}%");
+            })
+            ->orderBy('nome')
+            ->limit(20)
+            ->get(['id', 'nome', 'celular', 'modalidade_atendimento', 'plano_id'])
+            ->map(function (Paciente $patient) {
+                $hasPlan = $patient->modalidade_atendimento === 'plano' && $patient->plano;
+
+                return [
+                    'id' => $patient->id,
+                    'nome' => $patient->nome,
+                    'celular' => $patient->celular,
+                    'modalidade_atendimento' => $hasPlan ? 'plano' : 'avulso',
+                    'plano_nome' => $patient->plano?->nome,
+                    'cobranca_label' => $hasPlan ? 'Plano ' . $patient->plano->nome : 'Particular / avulso',
+                ];
+            });
+
+        return response()->json($patients);
+    }
+
+    private function calculateTrend($current, $previous)
+    {
+        if ($previous <= 0) {
+            return $current > 0 
+                ? ['class' => 'positive', 'icon' => 'fa-arrow-up', 'label' => '+100%']
+                : ['class' => 'neutral', 'icon' => 'fa-minus', 'label' => 'Sem variação'];
+        }
+
+        $change = (($current - $previous) / $previous) * 100;
+
+        if (abs($change) < 0.5) {
+            return ['class' => 'neutral', 'icon' => 'fa-minus', 'label' => 'Sem variação'];
+        }
+
+        return [
+            'class' => $change > 0 ? 'positive' : 'negative',
+            'icon' => $change > 0 ? 'fa-arrow-up' : 'fa-arrow-down',
+            'label' => ($change > 0 ? '+' : '-') . abs((int) round($change)) . '%',
+        ];
+    }
+
+    private function authorizeTenant(Paciente $paciente)
+    {
+        if ($paciente->tenant_id !== Auth::user()->tenant_id) {
+            abort(403);
+        }
+    }
+
+    private function normalizePlanData(array $validated): array
+    {
+        if (($validated['modalidade_atendimento'] ?? 'avulso') !== 'plano') {
+            $validated['modalidade_atendimento'] = 'avulso';
+            $validated['plano_id'] = null;
+            $validated['plano_inicio'] = null;
+            $validated['plano_fim'] = null;
+        }
+
+        return $validated;
+    }
+}
