@@ -40,6 +40,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Pacientes
     Route::get('/pacientes', [PacienteController::class, 'index']);
     Route::post('/pacientes/buscar-telefone', [PacienteController::class, 'buscarPorTelefone']);
+    Route::post('/pacientes/buscar-whatsapp', [PacienteController::class, 'buscarPorWhatsApp']);
     Route::get('/pacientes/{id}', [PacienteController::class, 'show']);
     Route::post('/pacientes', [PacienteController::class, 'store']);
     Route::put('/pacientes/{id}', [PacienteController::class, 'update']);

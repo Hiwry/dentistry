@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "DentalSync - Integração WhatsApp",
+  "name": "Dentistry - Integração WhatsApp",
   "version": "1.0.0",
   "description": "Integra seu sistema de gestão odontológica ao WhatsApp Web. Cadastre pacientes diretamente das conversas.",
   "permissions": [

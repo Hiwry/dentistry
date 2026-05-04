@@ -13,6 +13,7 @@
   z-index: 999999;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
   font-size: 14px;
+  transition: width 0.2s ease, top 0.2s ease, right 0.2s ease;
 }
 
 /* Painel interno */
@@ -24,6 +25,10 @@
   display: flex;
   flex-direction: column;
   box-shadow: -2px 0 10px rgba(0, 0, 0, 0.05);
+}
+
+.ds-restore-btn {
+  display: none;
 }
 
 /* Trial Banner */
@@ -46,20 +51,55 @@
   border-bottom: 1px solid #e5e7eb;
 }
 
+.ds-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ds-icon-btn {
+  width: 32px;
+  height: 32px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #f9fafb;
+  color: #374151;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0;
+}
+
+.ds-icon-btn:hover {
+  background: #f3f4f6;
+}
+
 .ds-logo {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.ds-logo-icon {
-  font-size: 24px;
+.ds-logo-svg {
+  width: 28px;
+  height: 28px;
+  color: #18b8be;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.ds-logo-svg svg {
+  width: 100%;
+  height: 100%;
 }
 
 .ds-logo-text {
   font-size: 18px;
   font-weight: 600;
-  color: #10b981;
+  color: #163566;
 }
 
 /* Account Menu */
@@ -611,4 +651,41 @@
 
 .ds-btn-outline:hover {
   background: #eff6ff;
+}
+
+#dentalsync-panel.ds-minimized {
+  top: 84px;
+  right: 16px;
+  width: 52px;
+  height: 52px;
+}
+
+#dentalsync-panel.ds-minimized .ds-panel {
+  border: 1px solid #d1d5db;
+  border-radius: 999px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+  overflow: hidden;
+}
+
+#dentalsync-panel.ds-minimized .ds-trial-banner,
+#dentalsync-panel.ds-minimized .ds-header,
+#dentalsync-panel.ds-minimized .ds-content {
+  display: none;
+}
+
+#dentalsync-panel.ds-minimized .ds-restore-btn {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+  color: #10b981;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+#dentalsync-panel.ds-minimized .ds-restore-btn:hover {
+  background: #ecfdf5;
 }

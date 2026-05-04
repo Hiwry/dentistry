@@ -7,6 +7,16 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+# DentalSync - Gestão Odontológica Inteligente 🦷
+
+Sistema completo para gestão de clínicas odontológicas, focado em alta performance clínica, experiência do paciente e automação operacional.
+
+## Cockpit Clínico Odontológico
+
+The Atendimento module has been consolidated into a Dental Clinical Cockpit, covering clinical records, odontogram, treatment plans, documents, attachments, financial integration, WhatsApp/NPS communication and audit logs.
+
+See: [COCKPIT_CLINICO.md](./COCKPIT_CLINICO.md) 
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

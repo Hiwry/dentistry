@@ -68,7 +68,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/pacientes/search', [PacienteController::class, 'search'])->name('pacientes.search');
     Route::get('/pacientes', [PacienteController::class, 'index'])->name('pacientes.index');
     Route::post('/pacientes', [PacienteController::class, 'store'])->name('pacientes.store');
-    Route::get('/pacientes/{paciente}', [PacienteController::class, 'show'])->name('pacientes.show');
+    Route::get('/pacientes/{paciente}', [PacienteController::class, 'show'])->name('pacientes.show')->middleware('audit.prontuario');
     Route::put('/pacientes/{paciente}', [PacienteController::class, 'update'])->name('pacientes.update');
     Route::delete('/pacientes/{paciente}', [PacienteController::class, 'destroy'])->name('pacientes.destroy');
 
@@ -79,8 +79,26 @@ Route::middleware('auth')->group(function () {
     Route::delete('/agenda/{consulta}', [\App\Http\Controllers\Web\AgendaController::class, 'destroy'])->name('agenda.destroy');
 
     // Atendimento
-    Route::get('/atendimento', [AtendimentoController::class, 'index'])->name('atendimento.index');
+    Route::get('/atendimento', [AtendimentoController::class, 'index'])->name('atendimento.index')->middleware('audit.prontuario');
+    Route::get('/atendimento/{consulta}/imprimir', [AtendimentoController::class, 'print'])->name('atendimento.print')->middleware('audit.prontuario');
     Route::post('/atendimento/{consulta}/registro', [AtendimentoController::class, 'save'])->name('atendimento.registro.save');
+    Route::post('/atendimento/{consulta}/anamnese', [\App\Http\Controllers\Web\AnamneseAtendimentoController::class, 'save'])->name('atendimento.anamnese.save');
+    Route::post('/atendimento/{consulta}/plano-item', [\App\Http\Controllers\Web\PlanoTratamentoController::class, 'store'])->name('atendimento.plano.store');
+    Route::put('/atendimento/{consulta}/plano-item/{item}', [\App\Http\Controllers\Web\PlanoTratamentoController::class, 'update'])->name('atendimento.plano.update');
+    Route::delete('/atendimento/{consulta}/plano-item/{item}', [\App\Http\Controllers\Web\PlanoTratamentoController::class, 'destroy'])->name('atendimento.plano.destroy');
+    Route::post('/atendimento/{consulta}/gerar-orcamento', [\App\Http\Controllers\Web\PlanoTratamentoController::class, 'gerarOrcamento'])->name('atendimento.orcamento.gerar');
+    Route::post('/atendimento/{consulta}/procedimento', [\App\Http\Controllers\Web\ProcedimentoRealizadoController::class, 'store'])->name('atendimento.procedimento.store');
+    Route::post('/atendimento/{consulta}/documento', [\App\Http\Controllers\Web\DocumentoClinicoController::class, 'store'])->name('atendimento.documento.store');
+    Route::put('/atendimento/{consulta}/documento/{documento}', [\App\Http\Controllers\Web\DocumentoClinicoController::class, 'update'])->name('atendimento.documento.update');
+    Route::post('/atendimento/{consulta}/anexo', [\App\Http\Controllers\Web\AnexoClinicoController::class, 'store'])->name('atendimento.anexo.store');
+    Route::delete('/atendimento/{consulta}/anexo/{anexo}', [\App\Http\Controllers\Web\AnexoClinicoController::class, 'destroy'])->name('atendimento.anexo.destroy');
+    Route::post('/atendimento/{consulta}/laboratorio', [\App\Http\Controllers\Web\PedidoLaboratorioController::class, 'store'])->name('atendimento.laboratorio.store');
+    Route::post('/atendimento/{consulta}/whatsapp/orientacoes', [\App\Http\Controllers\Web\WhatsAppController::class, 'sendOrientations'])->name('atendimento.whatsapp.orientacoes');
+    Route::post('/atendimento/{consulta}/whatsapp/resumo', [\App\Http\Controllers\Web\WhatsAppController::class, 'sendSummary'])->name('atendimento.whatsapp.resumo');
+    Route::post('/atendimento/{consulta}/whatsapp/nps', [\App\Http\Controllers\Web\WhatsAppController::class, 'sendNps'])->name('atendimento.whatsapp.nps');
+    Route::get('/atendimento/periodontograma/{periodontograma}', function (\App\Models\Periodontograma $periodontograma) {
+        return response()->json($periodontograma);
+    })->name('atendimento.periodontograma.show');
 
     Route::get('/prontuarios/{prontuario}/odontograma', function (Prontuario $prontuario) {
         abort_unless($prontuario->tenant_id === Auth::user()->tenant_id, 404);

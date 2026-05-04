@@ -5,12 +5,17 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Paciente;
 use App\Models\Transacao;
+use App\Services\EvolutionApiService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class PacienteController extends Controller
 {
+    public function __construct(
+        private EvolutionApiService $evolutionApi
+    ) {}
+
     /**
      * Lista pacientes do tenant
      */
@@ -47,18 +52,7 @@ class PacienteController extends Controller
         ]);
 
         $tenantId = $request->user()->tenant_id;
-        $telefone = $request->telefone;
-
-        // Remove caracteres não numéricos
-        $telefoneLimpo = preg_replace('/\D/', '', $telefone);
-
-        // Busca com diferentes formatos
-        $paciente = Paciente::where('tenant_id', $tenantId)
-            ->where(function ($query) use ($telefoneLimpo) {
-                $query->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(celular, ' ', ''), '-', ''), '(', ''), ')', ''), '+', '') LIKE ?", ["%{$telefoneLimpo}"])
-                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(celular, ' ', ''), '-', ''), '(', ''), ')', ''), '+', '') LIKE ?", ["%".substr($telefoneLimpo, -11)]);
-            })
-            ->first();
+        $paciente = $this->findPacienteByPhone($tenantId, $request->telefone);
 
         if (!$paciente) {
             return response()->json([
@@ -69,43 +63,7 @@ class PacienteController extends Controller
             ]);
         }
 
-        // Carrega última consulta
-        $ultimaConsulta = $paciente->consultas()
-            ->orderBy('data_hora', 'desc')
-            ->first();
-        $inadimplentes = Transacao::where('tenant_id', $tenantId)
-            ->where('paciente_id', $paciente->id)
-            ->where('status', 'pendente')
-            ->whereDate('vencimento', '<', today());
-        $totalEmAberto = (float) (clone $inadimplentes)->sum('valor');
-        $quantidadeEmAberto = (clone $inadimplentes)->count();
-
-        $pacientePayload = [
-            'id' => $paciente->id,
-            'nome' => $paciente->nome,
-            'celular' => $paciente->celular,
-            'cpf' => $paciente->cpf,
-            'email' => $paciente->email,
-            'foto_perfil' => $paciente->foto_perfil,
-            'observacoes' => $paciente->observacoes,
-            'modalidade_atendimento' => $paciente->modalidade_atendimento ?? 'avulso',
-            'plano' => $paciente->plano ? [
-                'id' => $paciente->plano->id,
-                'nome' => $paciente->plano->nome,
-                'valor' => (float) $paciente->plano->valor,
-                'recorrencia' => $paciente->plano->recorrencia,
-                'itens_inclusos' => $paciente->plano->itens_inclusos ?? [],
-            ] : null,
-            'ultima_consulta' => $ultimaConsulta ? [
-                'data' => $ultimaConsulta->data_hora->format('d/m/Y H:i'),
-                'status' => $ultimaConsulta->status,
-            ] : null,
-            'inadimplencia' => [
-                'possui' => $totalEmAberto > 0,
-                'total_em_aberto' => round($totalEmAberto, 2),
-                'quantidade' => $quantidadeEmAberto,
-            ],
-        ];
+        $pacientePayload = $this->buildPacientePayload($paciente, $tenantId);
 
         return response()->json([
             'success' => true,
@@ -115,6 +73,87 @@ class PacienteController extends Controller
             'message' => 'Paciente encontrado.',
             'encontrado' => true,
             'paciente' => $pacientePayload,
+        ]);
+    }
+
+    /**
+     * Busca paciente pela conversa ativa do WhatsApp.
+     *
+     * Quando o WhatsApp Web só expõe o nome do contato, usa a Evolution API
+     * para resolver o telefone antes de buscar no cadastro da clínica.
+     */
+    public function buscarPorWhatsApp(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'telefone' => 'nullable|string|max:60',
+            'nome' => 'nullable|string|max:120',
+            'foto' => 'nullable|string|max:2048',
+            'remote_jid' => 'nullable|string|max:160',
+        ]);
+
+        $tenantId = $request->user()->tenant_id;
+        $contact = [
+            'telefone' => $validated['telefone'] ?? null,
+            'nome' => $validated['nome'] ?? null,
+            'foto' => $validated['foto'] ?? null,
+            'remote_jid' => $validated['remote_jid'] ?? null,
+        ];
+        $resolution = null;
+
+        if (!$this->hasUsablePhone($contact['telefone']) && ($contact['nome'] || $contact['remote_jid'])) {
+            $resolution = $this->evolutionApi
+                ->forTenant($request->user()->tenant)
+                ->resolveContact($contact);
+
+            if (is_array($resolution['contact'] ?? null)) {
+                $contact = array_merge($contact, array_filter($resolution['contact']));
+            }
+        }
+
+        if (!$this->hasUsablePhone($contact['telefone'])) {
+            return response()->json([
+                'success' => false,
+                'data' => [
+                    'contato' => $contact,
+                    'evolution' => $resolution,
+                ],
+                'encontrado' => false,
+                'contato' => $contact,
+                'evolution' => $resolution,
+                'message' => $resolution['message'] ?? 'Não foi possível identificar o telefone da conversa.',
+            ]);
+        }
+
+        $paciente = $this->findPacienteByPhone($tenantId, $contact['telefone']);
+
+        if (!$paciente) {
+            return response()->json([
+                'success' => false,
+                'data' => [
+                    'contato' => $contact,
+                    'evolution' => $resolution,
+                ],
+                'encontrado' => false,
+                'contato' => $contact,
+                'evolution' => $resolution,
+                'message' => 'Paciente não encontrado',
+            ]);
+        }
+
+        $pacientePayload = $this->buildPacientePayload($paciente, $tenantId);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'paciente' => $pacientePayload,
+                'contato' => $contact,
+                'evolution' => $resolution,
+            ],
+            'message' => 'Paciente encontrado.',
+            'encontrado' => true,
+            'paciente' => $pacientePayload,
+            'contato' => $contact,
+            'evolution' => $resolution,
         ]);
     }
 
@@ -253,6 +292,67 @@ class PacienteController extends Controller
             'data' => [],
             'message' => 'Paciente removido com sucesso!',
         ]);
+    }
+
+    private function findPacienteByPhone(int $tenantId, string $telefone): ?Paciente
+    {
+        $telefoneLimpo = preg_replace('/\D/', '', $telefone);
+
+        return Paciente::where('tenant_id', $tenantId)
+            ->where(function ($query) use ($telefoneLimpo) {
+                $query->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(celular, ' ', ''), '-', ''), '(', ''), ')', ''), '+', '') LIKE ?", ["%{$telefoneLimpo}"])
+                    ->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(celular, ' ', ''), '-', ''), '(', ''), ')', ''), '+', '') LIKE ?", ["%" . substr($telefoneLimpo, -11)]);
+            })
+            ->first();
+    }
+
+    private function hasUsablePhone(?string $telefone): bool
+    {
+        $telefoneLimpo = preg_replace('/\D/', '', (string) $telefone);
+
+        return strlen($telefoneLimpo) >= 10;
+    }
+
+    private function buildPacientePayload(Paciente $paciente, int $tenantId): array
+    {
+        $paciente->loadMissing('plano');
+
+        $ultimaConsulta = $paciente->consultas()
+            ->orderBy('data_hora', 'desc')
+            ->first();
+        $inadimplentes = Transacao::where('tenant_id', $tenantId)
+            ->where('paciente_id', $paciente->id)
+            ->where('status', 'pendente')
+            ->whereDate('vencimento', '<', today());
+        $totalEmAberto = (float) (clone $inadimplentes)->sum('valor');
+        $quantidadeEmAberto = (clone $inadimplentes)->count();
+
+        return [
+            'id' => $paciente->id,
+            'nome' => $paciente->nome,
+            'celular' => $paciente->celular,
+            'cpf' => $paciente->cpf,
+            'email' => $paciente->email,
+            'foto_perfil' => $paciente->foto_perfil,
+            'observacoes' => $paciente->observacoes,
+            'modalidade_atendimento' => $paciente->modalidade_atendimento ?? 'avulso',
+            'plano' => $paciente->plano ? [
+                'id' => $paciente->plano->id,
+                'nome' => $paciente->plano->nome,
+                'valor' => (float) $paciente->plano->valor,
+                'recorrencia' => $paciente->plano->recorrencia,
+                'itens_inclusos' => $paciente->plano->itens_inclusos ?? [],
+            ] : null,
+            'ultima_consulta' => $ultimaConsulta ? [
+                'data' => $ultimaConsulta->data_hora->format('d/m/Y H:i'),
+                'status' => $ultimaConsulta->status,
+            ] : null,
+            'inadimplencia' => [
+                'possui' => $totalEmAberto > 0,
+                'total_em_aberto' => round($totalEmAberto, 2),
+                'quantidade' => $quantidadeEmAberto,
+            ],
+        ];
     }
 
     private function normalizePlanData(array $validated, bool $defaultAvulso = false): array

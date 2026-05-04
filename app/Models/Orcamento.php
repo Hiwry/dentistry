@@ -18,12 +18,16 @@ class Orcamento extends Model
         'tenant_id',
         'paciente_id',
         'dentista_id',
+        'consulta_id',
         'itens',
+        'plano_itens_ids',
         'valor_total',
         'desconto',
         'valor_final',
         'parcelamento',
+        'forma_pagamento',
         'status',
+        'motivo_recusa',
         'token_aceite',
         'aceito_em',
         'validade',
@@ -32,6 +36,7 @@ class Orcamento extends Model
 
     protected $casts = [
         'itens' => 'array',
+        'plano_itens_ids' => 'array',
         'valor_total' => 'decimal:2',
         'desconto' => 'decimal:2',
         'valor_final' => 'decimal:2',
@@ -81,6 +86,11 @@ class Orcamento extends Model
     public function dentista(): BelongsTo
     {
         return $this->belongsTo(User::class, 'dentista_id');
+    }
+
+    public function consulta(): BelongsTo
+    {
+        return $this->belongsTo(Consulta::class);
     }
 
     public function financiamentos(): HasMany

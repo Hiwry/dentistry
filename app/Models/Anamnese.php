@@ -18,12 +18,30 @@ class Anamnese extends Model
         'paciente_id',
         'token_publico',
         'preenchida_em',
+        'queixa_principal',
+        'historia_doenca_atual',
+        'historico_odontologico',
+        'historico_medico',
+        'cirurgias_anteriores',
         'alergias',
         'medicamentos_uso',
         'doencas_sistemicas',
         'pressao_arterial',
         'gravidez',
         'fumante',
+        'habito_alcool',
+        'habito_bruxismo',
+        'habito_higiene_oral',
+        'dor_localizacao',
+        'dor_intensidade',
+        'dor_duracao',
+        'dor_gatilhos',
+        'ansiedade_fobia',
+        'risco_sangramento',
+        'risco_infeccioso',
+        'profilaxia_antibiotica',
+        'termo_veracidade',
+        'preenchido_por_id',
         'observacoes_medicas',
     ];
 
@@ -32,6 +50,13 @@ class Anamnese extends Model
         'doencas_sistemicas' => 'array',
         'gravidez' => 'boolean',
         'fumante' => 'boolean',
+        'habito_alcool' => 'boolean',
+        'habito_bruxismo' => 'boolean',
+        'ansiedade_fobia' => 'boolean',
+        'risco_sangramento' => 'boolean',
+        'risco_infeccioso' => 'boolean',
+        'profilaxia_antibiotica' => 'boolean',
+        'termo_veracidade' => 'boolean',
     ];
 
     public static function gerarTokenPublico(): string
@@ -51,6 +76,11 @@ class Anamnese extends Model
     public function paciente(): BelongsTo
     {
         return $this->belongsTo(Paciente::class);
+    }
+
+    public function preenchidoPor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'preenchido_por_id');
     }
 
     public function scopeDoTenant(Builder $query, ?int $tenantId = null): Builder

@@ -7,6 +7,8 @@
 let currentPhoneNumber = null;
 let currentContactName = null;
 let currentContactPhoto = null;
+let currentRemoteJid = null;
+let currentConversationKey = null;
 let panelElement = null;
 let isAuthenticated = false;
 let userData = null;
@@ -96,9 +98,15 @@ function injectPanel() {
  */
 function getPanelHTML() {
   const trialText = 'Você tem 30 dias restantes para testar este recurso.';
+  const brandName = 'Dentistry';
+  const brandLogo = getBrandLogoHTML();
 
   return `
     <div class="ds-panel">
+      <button class="ds-restore-btn" id="ds-restore-btn" title="Restaurar Dentistry" aria-label="Restaurar Dentistry">
+        ${brandLogo}
+      </button>
+
       <!-- Trial Banner -->
       <div class="ds-trial-banner">
         ${trialText}
@@ -107,16 +115,21 @@ function getPanelHTML() {
       <!-- Header -->
       <div class="ds-header">
         <div class="ds-logo">
-          <span class="ds-logo-icon">🦷</span>
-          <span class="ds-logo-text">DentalSync</span>
+          ${brandLogo}
+          <span class="ds-logo-text">${brandName}</span>
         </div>
-        <div class="ds-account-menu">
-          <button class="ds-account-btn" id="ds-account-btn">
-            <span>⚙️ Conta</span>
-            <span class="ds-dropdown-arrow">▼</span>
+        <div class="ds-header-actions">
+          <button class="ds-icon-btn" id="ds-minimize-btn" title="Minimizar Dentistry" aria-label="Minimizar Dentistry">
+            <span aria-hidden="true">&minus;</span>
           </button>
-          <div class="ds-dropdown-menu" id="ds-dropdown-menu">
-            <a href="#" id="ds-logout-link">Sair da conta</a>
+          <div class="ds-account-menu">
+            <button class="ds-account-btn" id="ds-account-btn">
+              <span>⚙️ Conta</span>
+              <span class="ds-dropdown-arrow">▼</span>
+            </button>
+            <div class="ds-dropdown-menu" id="ds-dropdown-menu">
+              <a href="#" id="ds-logout-link">Sair da conta</a>
+            </div>
           </div>
         </div>
       </div>
@@ -231,7 +244,7 @@ function getPanelHTML() {
               </div>
             </div>
             <h3>Contato não cadastrado</h3>
-            <p>Não encontramos nenhum paciente com este número de telefone. Vamos criar um novo prontuário para ele?</p>
+            <p id="ds-not-found-message">Não encontramos nenhum paciente com este número de telefone. Vamos criar um novo prontuário para ele?</p>
             <button class="ds-btn ds-btn-primary ds-btn-full" id="ds-new-patient-btn">
               📋 Cadastrar novo paciente
             </button>
@@ -267,7 +280,7 @@ function getPanelHTML() {
           
           <div class="ds-form-group">
             <label>Celular</label>
-            <input type="text" id="ds-new-phone" readonly>
+            <input type="text" id="ds-new-phone" placeholder="Digite o celular com DDD">
           </div>
           
           <div class="ds-form-group">
@@ -308,10 +321,24 @@ function getPanelHTML() {
   `;
 }
 
+function getBrandLogoHTML() {
+  return `
+    <span class="ds-logo-svg" aria-hidden="true">
+      <svg viewBox="0 0 64 64" fill="none">
+        <path d="M20.4 9.3c-7.2 0-12.2 5.7-12.2 13.4 0 13.7 6.1 30.1 13.4 30.1 4.2 0 4.6-15 10.4-15 5.8 0 6.2 15 10.4 15 7.3 0 13.4-16.4 13.4-30.1 0-7.7-5-13.4-12.2-13.4-4 0-7.3 1.4-10.1 4.1-2.8-2.7-6.1-4.1-10.1-4.1Z" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/>
+        <path d="M25.5 14.3c2.2 0 4.3.6 6.5 2.1 2.3-1.5 4.3-2.1 6.5-2.1" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>
+      </svg>
+    </span>
+  `;
+}
+
 /**
  * Configura event listeners do painel
  */
 function setupPanelEventListeners() {
+  document.getElementById('ds-minimize-btn')?.addEventListener('click', minimizePanel);
+  document.getElementById('ds-restore-btn')?.addEventListener('click', restorePanel);
+
   // Dropdown menu
   document.getElementById('ds-account-btn')?.addEventListener('click', () => {
     const menu = document.getElementById('ds-dropdown-menu');
@@ -336,7 +363,7 @@ function setupPanelEventListeners() {
   // Voltar
   document.getElementById('ds-back-btn')?.addEventListener('click', () => {
     hideAllSections();
-    document.getElementById('ds-not-found').style.display = 'block';
+    showNotFound();
   });
 
   // Salvar paciente
@@ -384,13 +411,12 @@ function updatePanelState() {
     return;
   }
 
-  if (!currentPhoneNumber) {
+  if (!currentPhoneNumber && !currentContactName) {
     document.getElementById('ds-no-chat').style.display = 'block';
     return;
   }
 
-  // Busca paciente pelo número
-  searchPatientByPhone(currentPhoneNumber);
+  searchPatientByConversation();
 }
 
 /**
@@ -402,6 +428,15 @@ function hideAllSections() {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
+}
+
+function minimizePanel() {
+  document.getElementById('ds-dropdown-menu')?.classList.remove('ds-show');
+  panelElement?.classList.add('ds-minimized');
+}
+
+function restorePanel() {
+  panelElement?.classList.remove('ds-minimized');
 }
 
 /**
@@ -418,25 +453,13 @@ function observeConversationChanges() {
       console.log('DentalSync: Poll #' + pollCount + ' -', data);
     }
 
-    if (data.phone || data.name) {
-      const identifier = data.phone || data.name;
-      const currentIdentifier = currentPhoneNumber || currentContactName;
+    const conversationKey = getConversationKey(data);
+    if (conversationKey && conversationKey !== currentConversationKey) {
+      setCurrentContactData(data, conversationKey);
+      console.log('DentalSync: Contato detectado:', currentContactName || currentPhoneNumber);
 
-      if (identifier !== currentIdentifier) {
-        currentPhoneNumber = data.phone;
-        currentContactName = data.name;
-        currentContactPhoto = data.photo;
-        console.log('DentalSync: Contato detectado:', currentContactName || currentPhoneNumber);
-
-        if (isAuthenticated) {
-          if (currentPhoneNumber) {
-            searchPatientByPhone(currentPhoneNumber);
-          } else if (currentContactName) {
-            // Se só tem nome, mostra como não cadastrado (não consegue buscar sem telefone)
-            hideAllSections();
-            document.getElementById('ds-not-found').style.display = 'block';
-          }
-        }
+      if (isAuthenticated) {
+        searchPatientByConversation(data);
       }
     }
   }, 500);
@@ -444,24 +467,13 @@ function observeConversationChanges() {
   // Também observa mudanças no DOM
   const observer = new MutationObserver(() => {
     const data = extractContactData();
-    if (data.phone || data.name) {
-      const identifier = data.phone || data.name;
-      const currentIdentifier = currentPhoneNumber || currentContactName;
+    const conversationKey = getConversationKey(data);
+    if (conversationKey && conversationKey !== currentConversationKey) {
+      setCurrentContactData(data, conversationKey);
+      console.log('DentalSync: Contato detectado via observer:', currentContactName || currentPhoneNumber);
 
-      if (identifier !== currentIdentifier) {
-        currentPhoneNumber = data.phone;
-        currentContactName = data.name;
-        currentContactPhoto = data.photo;
-        console.log('DentalSync: Contato detectado via observer:', currentContactName || currentPhoneNumber);
-
-        if (isAuthenticated) {
-          if (currentPhoneNumber) {
-            searchPatientByPhone(currentPhoneNumber);
-          } else if (currentContactName) {
-            hideAllSections();
-            document.getElementById('ds-not-found').style.display = 'block';
-          }
-        }
+      if (isAuthenticated) {
+        searchPatientByConversation(data);
       }
     }
   });
@@ -476,12 +488,33 @@ function observeConversationChanges() {
   // Tenta extrair dados iniciais
   setTimeout(() => {
     const data = extractContactData();
-    currentPhoneNumber = data.phone;
-    currentContactName = data.name;
-    currentContactPhoto = data.photo;
+    setCurrentContactData(data, getConversationKey(data));
     console.log('DentalSync: Dados iniciais:', data);
     updatePanelState();
   }, 2000);
+}
+
+function getConversationKey(data) {
+  if (!data) return null;
+
+  if (data.phone) {
+    return `phone:${String(data.phone).replace(/\D/g, '')}`;
+  }
+
+  if (data.name) {
+    return `name:${String(data.name).trim().toLowerCase()}`;
+  }
+
+  return null;
+}
+
+function setCurrentContactData(data, conversationKey = null) {
+  currentPhoneNumber = data?.phone || null;
+  currentContactName = data?.name || null;
+  currentContactPhoto = data?.photo || null;
+  currentRemoteJid = data?.remoteJid || data?.remote_jid || null;
+  currentConversationKey = conversationKey;
+  currentPatient = null;
 }
 
 /**
@@ -492,100 +525,57 @@ function extractContactData() {
     let phone = null;
     let name = null;
     let photo = null;
+    let remoteJid = null;
 
-    const mainPanel = document.querySelector('#main');
-    if (!mainPanel) {
-      return { phone: null, name: null, photo: null };
-    }
+    const mainPanel = findConversationPanel();
 
-    const candidateSelectors = [
-      '[data-testid="conversation-header"]',
-      '[data-testid*="conversation-info"]',
-      '[data-testid*="conversation-header"]',
-      '[data-testid*="chat-info"]',
-      '#main header',
-      '#main [role="banner"]',
-    ];
+    const candidateNodes = findConversationHeaderCandidates(mainPanel);
 
-    const candidateNodes = [];
-    candidateSelectors.forEach(sel => {
-      candidateNodes.push(...mainPanel.querySelectorAll(sel));
-    });
-
-    if (candidateNodes.length === 0 && mainPanel.firstElementChild) {
+    if (candidateNodes.length === 0 && mainPanel?.firstElementChild) {
       candidateNodes.push(mainPanel.firstElementChild);
     }
 
     const leafTexts = [];
-    const addText = (value) => {
-      if (!value) return;
-      const trimmed = value.trim();
-      if (trimmed) leafTexts.push(trimmed);
-    };
+    const addText = (value) => addContactText(leafTexts, value);
 
     candidateNodes.forEach(node => {
       addText(node.getAttribute('aria-label'));
       addText(node.getAttribute('title'));
-      node.querySelectorAll('span, div, h1, h2, h3').forEach(el => {
-        if (el.querySelector('span, div, h1, h2, h3')) return;
-        addText(el.textContent || '');
-        addText(el.getAttribute('aria-label'));
+      node.querySelectorAll('[title], [aria-label], span, div, h1, h2, h3').forEach(el => {
         addText(el.getAttribute('title'));
+        addText(el.getAttribute('aria-label'));
+        if (!el.children.length || el.matches('[title], h1, h2, h3')) {
+          addText(el.textContent || '');
+        }
       });
     });
 
     for (const text of leafTexts) {
-      const cleaned = text.replace(/[\s\-()]/g, '');
-      if (!phone && /^\+?\d{10,15}$/.test(cleaned)) {
-        phone = cleaned;
-      } else if (!name && text.length >= 2 && text.length <= 80) {
-        const lower = text.toLowerCase();
-        if (!text.includes(':') &&
-          !text.match(/^\d{1,2}\/\d{1,2}/) &&
-          !lower.includes('online') &&
-          !lower.includes('digitando') &&
-          !lower.includes('visto') &&
-          !lower.includes('clique')) {
-          name = text;
-        }
-      }
+      phone ||= extractPhoneFromText(text);
+      name ||= extractNameFromText(text);
       if (name && phone) break;
     }
 
     if (!name || !phone) {
-      const selectedChat = document.querySelector('[data-testid="cell-frame-container"][aria-selected="true"]') ||
-        document.querySelector('[data-testid="cell-frame-container"][tabindex="-1"]');
+      const selectedChat = findSelectedChatElement();
       if (selectedChat) {
         const chatTexts = [];
-        const pushChatText = (val) => {
-          if (!val) return;
-          const t = val.trim();
-          if (t) chatTexts.push(t);
-        };
+        const pushChatText = (val) => addContactText(chatTexts, val);
 
         pushChatText(selectedChat.getAttribute('aria-label'));
         pushChatText(selectedChat.getAttribute('title'));
 
-        selectedChat.querySelectorAll('span, div').forEach(el => {
-          if (el.querySelector('span, div')) return;
-          pushChatText(el.textContent || '');
-          pushChatText(el.getAttribute('aria-label'));
+        selectedChat.querySelectorAll('[title], [aria-label], span, div').forEach(el => {
           pushChatText(el.getAttribute('title'));
+          pushChatText(el.getAttribute('aria-label'));
+          if (!el.children.length || el.matches('[title]')) {
+            pushChatText(el.textContent || '');
+          }
         });
 
         for (const text of chatTexts) {
-          const cleaned = text.replace(/[\s\-()]/g, '');
-          if (!phone && /^\+?\d{10,15}$/.test(cleaned)) {
-            phone = cleaned;
-          } else if (!name && text.length >= 2 && text.length <= 80) {
-            const lower = text.toLowerCase();
-            if (!text.includes(':') &&
-              !lower.includes('online') &&
-              !lower.includes('digitando') &&
-              !lower.includes('visto')) {
-              name = text;
-            }
-          }
+          phone ||= extractPhoneFromText(text);
+          name ||= extractNameFromText(text);
           if (name && phone) break;
         }
 
@@ -599,7 +589,8 @@ function extractContactData() {
     }
 
     if (!photo) {
-      const photoEl = mainPanel.querySelector('[data-testid="conversation-header"] img, [data-testid*="conversation-info"] img, img[src*="pps.whatsapp.net"]');
+      const photoRoot = mainPanel || document;
+      const photoEl = photoRoot.querySelector('[data-testid="conversation-header"] img, [data-testid*="conversation-info"] img, header img[src^="http"], img[src*="pps.whatsapp.net"]');
       if (photoEl && photoEl.src && photoEl.src.startsWith('http')) {
         photo = photoEl.src;
       }
@@ -611,6 +602,7 @@ function extractContactData() {
         leafTextsSample: leafTexts.slice(0, 5),
         foundName: name,
         foundPhone: phone,
+        hasMainPanel: !!mainPanel,
       });
     }
 
@@ -618,22 +610,160 @@ function extractContactData() {
       console.log('DentalSync: Contato encontrado -', { name, phone, hasPhoto: !!photo });
     }
 
-    return { phone, name, photo };
+    return { phone, name, photo, remoteJid };
   } catch (error) {
     console.error('DentalSync: Erro extraindo dados do contato:', error);
-    return { phone: null, name: null, photo: null };
+    return { phone: null, name: null, photo: null, remoteJid: null };
   }
 }
-async function searchPatientByPhone(phone) {
+
+function findConversationPanel() {
+  const directPanel = document.querySelector('#main') ||
+    document.querySelector('[data-testid="conversation-panel-wrapper"]') ||
+    document.querySelector('[data-testid="conversation-panel-messages"]')?.closest('[role="main"], section, div');
+
+  if (directPanel) return directPanel;
+
+  return Array.from(document.querySelectorAll('[role="main"], main')).find(node => {
+    const text = (node.textContent || '').toLowerCase();
+    return text.includes('digite uma mensagem') || text.includes('type a message');
+  }) || null;
+}
+
+function findConversationHeaderCandidates(mainPanel) {
+  const candidateNodes = [];
+  const addNodes = (root, selectors) => {
+    if (!root) return;
+    selectors.forEach(sel => {
+      try {
+        candidateNodes.push(...root.querySelectorAll(sel));
+      } catch (error) {
+        // Ignora seletores que o navegador não aceite em versões antigas.
+      }
+    });
+  };
+
+  addNodes(mainPanel, [
+    '[data-testid="conversation-header"]',
+    '[data-testid*="conversation-info"]',
+    '[data-testid*="conversation-header"]',
+    '[data-testid*="chat-info"]',
+    'header',
+    '[role="banner"]',
+  ]);
+
+  if (!candidateNodes.length) {
+    const headers = Array.from(document.querySelectorAll('header'));
+    candidateNodes.push(...headers.filter(header => {
+      const text = (header.textContent || '').trim();
+      return text && !/^whatsapp$/i.test(text) && !text.toLowerCase().includes('pesquisar');
+    }));
+  }
+
+  return [...new Set(candidateNodes)];
+}
+
+function findSelectedChatElement() {
+  const selectors = [
+    '[data-testid="cell-frame-container"][aria-selected="true"]',
+    '[data-testid="cell-frame-container"][tabindex="-1"]',
+    '[role="listitem"][aria-selected="true"]',
+    '[role="option"][aria-selected="true"]',
+    '[role="gridcell"][aria-selected="true"]',
+    '[aria-selected="true"]',
+    '[data-testid*="chat-list"] [tabindex="0"]',
+    '[aria-label*="Lista de conversas"] [tabindex="0"]',
+    '[aria-label*="Chat list"] [tabindex="0"]',
+  ];
+
+  for (const selector of selectors) {
+    const element = document.querySelector(selector);
+    if (element && looksLikeChatRow(element)) {
+      return element;
+    }
+  }
+
+  const rows = Array.from(document.querySelectorAll('[data-testid="cell-frame-container"], [role="listitem"], [role="option"]'))
+    .filter(looksLikeChatRow);
+
+  return rows.find(row => {
+    const bg = window.getComputedStyle(row).backgroundColor;
+    return bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent';
+  }) || null;
+}
+
+function looksLikeChatRow(element) {
+  const text = (element.textContent || '').trim();
+  const hasAvatar = !!element.querySelector('img, [data-testid*="avatar"], [data-icon*="default-user"]');
+  const hasTitle = !!element.querySelector('[title]');
+
+  return (hasAvatar || hasTitle) && text.length >= 2 && !text.toLowerCase().includes('arquivadas');
+}
+
+function addContactText(list, value) {
+  if (!value) return;
+  const trimmed = String(value).replace(/\s+/g, ' ').trim();
+  if (trimmed && !list.includes(trimmed)) {
+    list.push(trimmed);
+  }
+}
+
+function extractPhoneFromText(text) {
+  if (!text) return null;
+  const cleaned = String(text).replace(/[^\d+]/g, '');
+  const digits = cleaned.replace(/\D/g, '');
+
+  if (/^\+?\d{10,15}$/.test(cleaned) && digits.length >= 10) {
+    return cleaned;
+  }
+
+  return null;
+}
+
+function extractNameFromText(text) {
+  if (!text) return null;
+  const value = String(text).replace(/\s+/g, ' ').trim();
+  const lower = value.toLowerCase();
+
+  if (value.length < 2 || value.length > 80) return null;
+  if (extractPhoneFromText(value)) return null;
+  if (value.includes(':')) return null;
+  if (/^\d{1,2}[:/]\d{1,2}/.test(value)) return null;
+  if (/^\d+$/.test(value)) return null;
+  if ([
+    'whatsapp',
+    'online',
+    'digitando',
+    'visto',
+    'clique',
+    'pesquisar',
+    'digite uma mensagem',
+    'mensagem',
+    'arquivadas',
+    'não lidas',
+    'favoritas',
+    'grupos',
+  ].some(term => lower.includes(term))) {
+    return null;
+  }
+
+  return value;
+}
+async function searchPatientByConversation(contactData = {}) {
   hideAllSections();
   document.getElementById('ds-loading').style.display = 'block';
 
   try {
     const response = await sendMessage({
       action: 'api_request',
-      endpoint: '/pacientes/buscar-telefone',
+      endpoint: '/pacientes/buscar-whatsapp',
       method: 'POST',
-      body: { telefone: phone },
+      body: {
+        telefone: contactData.phone || currentPhoneNumber,
+        nome: contactData.name || currentContactName,
+        foto: contactData.photo || currentContactPhoto,
+        remote_jid: contactData.remoteJid || currentRemoteJid,
+      },
     });
 
     hideAllSections();
@@ -644,15 +774,56 @@ async function searchPatientByPhone(phone) {
       return;
     }
 
+    applyResolvedContact(response);
+
     if (response.encontrado && response.paciente) {
       showPatientInfo(response.paciente);
     } else {
-      document.getElementById('ds-not-found').style.display = 'block';
+      showNotFound(response.message);
     }
   } catch (error) {
     console.error('DentalSync: Erro buscando paciente:', error);
-    document.getElementById('ds-not-found').style.display = 'block';
+    hideAllSections();
+    showNotFound('Erro de conexão ao buscar a conversa.');
   }
+}
+
+async function searchPatientByPhone(phone) {
+  return searchPatientByConversation({ phone });
+}
+
+function applyResolvedContact(response) {
+  const contact = response?.contato || response?.contact || response?.data?.contato || response?.data?.contact;
+  if (!contact) return;
+
+  const phone = contact.telefone || contact.phone || contact.celular;
+  const name = contact.nome || contact.name;
+  const photo = contact.foto || contact.photo || contact.profilePictureUrl || contact.profilePicUrl;
+  const remoteJid = contact.remote_jid || contact.remoteJid;
+
+  if (phone) currentPhoneNumber = phone;
+  if (name) currentContactName = name;
+  if (photo) currentContactPhoto = photo;
+  if (remoteJid) currentRemoteJid = remoteJid;
+}
+
+function showNotFound(message = null) {
+  const hasPhone = !!currentPhoneNumber;
+  const messageEl = document.getElementById('ds-not-found-message');
+  const newPatientBtn = document.getElementById('ds-new-patient-btn');
+
+  if (messageEl) {
+    messageEl.textContent = hasPhone
+      ? 'Não encontramos nenhum paciente com este número de telefone. Vamos criar um novo prontuário para ele?'
+      : (message || 'Não foi possível identificar o telefone automaticamente. Você pode cadastrar o paciente informando o celular manualmente.');
+  }
+
+  if (newPatientBtn) {
+    newPatientBtn.disabled = false;
+    newPatientBtn.title = '';
+  }
+
+  document.getElementById('ds-not-found').style.display = 'block';
 }
 
 /**
@@ -717,10 +888,11 @@ function showPatientInfo(patient) {
 function formatPhone(phone) {
   if (!phone) return '';
   const cleaned = phone.replace(/\D/g, '');
-  if (cleaned.length === 11) {
-    return `(${cleaned.slice(0, 2)}) ${cleaned.slice(2, 7)}-${cleaned.slice(7)}`;
-  } else if (cleaned.length === 10) {
-    return `(${cleaned.slice(0, 2)}) ${cleaned.slice(2, 6)}-${cleaned.slice(6)}`;
+  const local = cleaned.length >= 12 && cleaned.startsWith('55') ? cleaned.slice(2) : cleaned;
+  if (local.length === 11) {
+    return `(${local.slice(0, 2)}) ${local.slice(2, 7)}-${local.slice(7)}`;
+  } else if (local.length === 10) {
+    return `(${local.slice(0, 2)}) ${local.slice(2, 6)}-${local.slice(6)}`;
   }
   return phone;
 }
@@ -732,8 +904,13 @@ function showRegisterForm() {
   hideAllSections();
 
   // Preenche dados do contato do WhatsApp
-  document.getElementById('ds-new-phone').value = formatPhone(currentPhoneNumber) || '';
+  const phoneInput = document.getElementById('ds-new-phone');
+  phoneInput.value = formatPhone(currentPhoneNumber) || '';
+  phoneInput.readOnly = false;
+  phoneInput.placeholder = 'Digite o celular com DDD';
   document.getElementById('ds-new-name').value = currentContactName || '';
+  document.getElementById('ds-register-error').textContent = '';
+  document.getElementById('ds-save-patient-btn').disabled = false;
 
   // Se tem foto do WhatsApp, exibe
   const photoEl = document.getElementById('ds-new-patient-photo');
@@ -810,7 +987,8 @@ async function handleLogout() {
  */
 async function handleSavePatient() {
   const name = document.getElementById('ds-new-name').value;
-  const phone = currentPhoneNumber;
+  const phoneInput = document.getElementById('ds-new-phone').value;
+  const phone = normalizePhoneForSubmit(phoneInput) || normalizePhoneForSubmit(currentPhoneNumber);
   const reminderPref = document.getElementById('ds-reminder-pref').value;
   const observations = document.getElementById('ds-new-observations').value;
   const useWhatsAppPhoto = document.getElementById('ds-use-whatsapp-photo').checked;
@@ -820,6 +998,13 @@ async function handleSavePatient() {
     errorEl.textContent = 'Nome é obrigatório';
     return;
   }
+
+  if (!phone) {
+    errorEl.textContent = 'Celular é obrigatório. Informe DDD e número.';
+    return;
+  }
+
+  currentPhoneNumber = phone;
 
   try {
     const body = {
@@ -849,6 +1034,13 @@ async function handleSavePatient() {
   } catch (error) {
     errorEl.textContent = 'Erro de conexão';
   }
+}
+
+function normalizePhoneForSubmit(phone) {
+  if (!phone) return null;
+  const digits = String(phone).replace(/\D/g, '');
+
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
 }
 
 /**

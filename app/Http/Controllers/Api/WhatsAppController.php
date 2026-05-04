@@ -74,7 +74,7 @@ class WhatsAppController extends Controller
         $paciente = Paciente::where('tenant_id', $request->user()->tenant_id)
             ->findOrFail($validated['paciente_id']);
 
-        $result = $this->evolutionApi->sendTextMessage(
+        $result = $this->evolutionApi->forTenant($request->user()->tenant)->sendTextMessage(
             $paciente->celular,
             $validated['mensagem']
         );
@@ -128,7 +128,7 @@ class WhatsAppController extends Controller
             'profissional' => $validated['profissional'] ?? '',
         ];
 
-        $result = $this->evolutionApi->sendAppointmentReminder(
+        $result = $this->evolutionApi->forTenant($request->user()->tenant)->sendAppointmentReminder(
             $paciente->celular,
             $appointmentData
         );
@@ -151,9 +151,9 @@ class WhatsAppController extends Controller
     /**
      * Verifica status da conexão WhatsApp
      */
-    public function status(): JsonResponse
+    public function status(Request $request): JsonResponse
     {
-        $result = $this->evolutionApi->getInstanceStatus();
+        $result = $this->evolutionApi->forTenant($request->user()->tenant)->getInstanceStatus();
 
         return response()->json([
             'success' => (bool) ($result['success'] ?? true),

@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+
 class Paciente extends Model
 {
     use HasFactory, SoftDeletes;
@@ -84,6 +85,26 @@ class Paciente extends Model
     public function financiamentos(): HasMany
     {
         return $this->hasMany(Financiamento::class);
+    }
+
+    public function planoTratamentoItens(): HasMany
+    {
+        return $this->hasMany(PlanoTratamentoItem::class);
+    }
+
+    public function procedimentosRealizados(): HasMany
+    {
+        return $this->hasMany(ProcedimentoRealizado::class);
+    }
+
+    public function documentosClinicos(): HasMany
+    {
+        return $this->hasMany(DocumentoClinico::class);
+    }
+
+    public function anexosClinicos(): HasMany
+    {
+        return $this->hasMany(AnexoClinico::class);
     }
 
     public function scopeDoTenant(Builder $query, ?int $tenantId = null): Builder
