@@ -27,14 +27,15 @@ class PacienteController extends Controller
         // Query base
         $query = Paciente::where('tenant_id', $tenantId);
 
-        // Busca
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('nome', 'like', "%{$search}%")
-                  ->orWhere('celular', 'like', "%{$search}%")
-                  ->orWhere('cpf', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%");
+        // Busca (Aceita 'search' ou 'q')
+        $searchTerm = $request->query('search') ?: $request->query('q');
+        if (!empty($searchTerm) && is_string($searchTerm)) {
+            $searchTerm = trim($searchTerm);
+            $query->where(function ($q) use ($searchTerm) {
+                $q->where('nome', 'LIKE', "%{$searchTerm}%")
+                  ->orWhere('celular', 'LIKE', "%{$searchTerm}%")
+                  ->orWhere('cpf', 'LIKE', "%{$searchTerm}%")
+                  ->orWhere('email', 'LIKE', "%{$searchTerm}%");
             });
         }
 

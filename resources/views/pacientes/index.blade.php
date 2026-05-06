@@ -296,6 +296,10 @@
 
     .search-field {
         position: relative;
+        display: flex;
+        align-items: center;
+        width: 100%;
+        max-width: 380px;
     }
 
     .search-field i {
@@ -304,16 +308,51 @@
         top: 50%;
         transform: translateY(-50%);
         color: var(--muted);
+        pointer-events: none;
+        z-index: 2;
     }
 
     .search-field input {
         width: 100%;
         height: 44px;
-        padding: 0 14px 0 42px;
+        padding: 0 90px 0 46px;
         border-radius: 14px;
         border: 1px solid rgba(210, 223, 240, 0.94);
         background: #ffffff;
         color: var(--ink);
+        font-size: 0.9rem;
+        transition: all 0.2s ease;
+    }
+
+    .search-field input:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 4px rgba(24, 184, 190, 0.1);
+        outline: none;
+    }
+
+    .search-field .search-btn {
+        position: absolute;
+        right: 6px;
+        top: 6px;
+        bottom: 6px;
+        padding: 0 16px;
+        background: var(--accent);
+        color: #ffffff;
+        border: none;
+        border-radius: 10px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: all 0.2s ease;
+        z-index: 3;
+    }
+
+    .search-field .search-btn:hover {
+        background: var(--accent-dark);
+        transform: translateY(-1px);
     }
 
     .filter-chip,
@@ -540,15 +579,20 @@
         font-size: 0.86rem;
     }
 
+    /* Pagination Overrides */
     .pagination,
     .pagination-meta {
         display: flex;
         align-items: center;
         gap: 8px;
+        margin: 0;
     }
 
-    .pagination-button,
-    .page-chip,
+    .page-item {
+        display: inline-block;
+    }
+
+    .page-link,
     .page-size {
         min-width: 38px;
         height: 38px;
@@ -561,12 +605,26 @@
         color: var(--muted);
         font-size: 0.84rem;
         font-weight: 700;
+        text-decoration: none;
+        transition: all 0.2s ease;
     }
 
-    .page-chip.active {
+    .page-item.active .page-link {
         color: var(--accent-dark);
         background: rgba(24, 184, 190, 0.08);
         box-shadow: inset 0 0 0 1px rgba(24, 184, 190, 0.26);
+        border-color: transparent;
+    }
+
+    .page-item.disabled .page-link {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+    .page-link:hover:not(.active) {
+        background: #f8fbff;
+        border-color: var(--accent);
+        color: var(--accent-dark);
     }
 
     .side-card {
@@ -1176,8 +1234,12 @@
 
                 <div class="table-controls">
                     <form action="{{ route('pacientes.index') }}" method="GET" class="search-field">
+                        @foreach(request()->except('search', 'page') as $key => $value)
+                            <input type="hidden" name="{{ $key }}" value="{{ $value }}">
+                        @endforeach
                         <i class="fas fa-search"></i>
                         <input type="text" name="search" value="{{ request('search') }}" placeholder="Buscar paciente...">
+                        <button type="submit" class="search-btn">Buscar</button>
                     </form>
 
                     <div class="dropdown-wrapper">

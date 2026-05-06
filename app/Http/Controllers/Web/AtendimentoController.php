@@ -276,7 +276,7 @@ class AtendimentoController extends Controller
     private function resolveSelectedConsulta(Request $request, int $tenantId): ?Consulta
     {
         $query = Consulta::query()->where('tenant_id', $tenantId)
-            ->with(['paciente.transacoes', 'paciente.anamnese', 'profissional', 'tipoConsulta', 'atendimentoRegistro']);
+            ->with(['paciente.anamnese', 'profissional', 'tipoConsulta', 'atendimentoRegistro']);
 
         $requestedId = $request->query('consulta_id') ?: $request->query('consulta');
         if ($requestedId) return (clone $query)->findOrFail($requestedId);
@@ -448,12 +448,13 @@ class AtendimentoController extends Controller
             $items->push(['time'=>$snapshot->created_at->format('H:i'),'icon'=>'fa-camera','label'=>'Odontograma snapshot criado','state'=>'done']);
         }
 
-        // WhatsApp / NPS Audit Events
-        $audits = AuditLog::where(fn($q) => 
-            $q->where('entidade', 'WhatsAppMessage')->where('entidade_id', $consulta->id)
-        )->orWhere(fn($q) => 
-            $q->where('acao', 'envio_whatsapp')->where('detalhes', 'like', "%consulta #{$consulta->id}%")
-        )->latest()->get();
+        // WhatsApp / NPS Audit Events (Fast query using entidade_id)
+        $audits = AuditLog::where('tenant_id', $tenantId)
+            ->where('entidade', 'WhatsAppMessage')
+            ->where('entidade_id', $consulta->id)
+            ->latest()
+            ->limit(10)
+            ->get();
 
         foreach ($audits as $audit) {
             $icon = str_contains($audit->detalhes, 'NPS') ? 'fa-star' : 'fa-whatsapp';
@@ -491,19 +492,36 @@ class AtendimentoController extends Controller
 
     private function buildFinancialSummary($patient, ?Consulta $consulta = null): array
     {
-        $paid = (float)$patient->transacoes()->where('tipo','entrada')->where('status','pago')->sum('valor');
-        $pending = (float)$patient->transacoes()->where('tipo','entrada')->where('status','pendente')->sum('valor');
-        $txCount = $patient->transacoes()->where('tipo','entrada')->count();
+        $stats = $patient->transacoes()
+            ->where('tipo', 'entrada')
+            ->selectRaw("
+                SUM(CASE WHEN status = 'pago' THEN valor ELSE 0 END) as paid,
+                SUM(CASE WHEN status = 'pendente' THEN valor ELSE 0 END) as pending,
+                COUNT(*) as count
+            ")
+            ->first();
+
+        $paid = (float)($stats->paid ?? 0);
+        $pending = (float)($stats->pending ?? 0);
+        $txCount = (int)($stats->count ?? 0);
         $total = $paid + $pending;
         $coverage = $total > 0 ? (int)round(($paid / $total) * 100) : 0;
 
         $orcamentos = $patient->orcamentos()->latest()->limit(3)->get();
-        $valorPrevisto = PlanoTratamentoItem::where('tenant_id', $patient->tenant_id)->where('paciente_id', $patient->id)->sum('valor_estimado');
-        $valorExecutado = ProcedimentoRealizado::where('tenant_id', $patient->tenant_id)->where('paciente_id', $patient->id)->sum('valor');
-        $naoCobraods = ProcedimentoRealizado::where('tenant_id', $patient->tenant_id)->where('paciente_id', $patient->id)->where('status_financeiro', 'pendente')->count();
+        
+        $valorPrevisto = PlanoTratamentoItem::where('paciente_id', $patient->id)->sum('valor_estimado');
+        $valorExecutado = ProcedimentoRealizado::where('paciente_id', $patient->id)->sum('valor');
+        $naoCobraods = ProcedimentoRealizado::where('paciente_id', $patient->id)->where('status_financeiro', 'pendente')->count();
 
-        $orcamentosCount = $patient->orcamentos()->count();
-        $orcamentosAprovados = $patient->orcamentos()->where('status', 'aprovado')->count();
+        $orcamentoStats = $patient->orcamentos()
+            ->selectRaw("
+                COUNT(*) as total,
+                SUM(CASE WHEN status = 'aprovado' THEN 1 ELSE 0 END) as aprovados
+            ")
+            ->first();
+
+        $orcamentosCount = (int)($orcamentoStats->total ?? 0);
+        $orcamentosAprovados = (int)($orcamentoStats->aprovados ?? 0);
         $conversao = $orcamentosCount > 0 ? (int)round(($orcamentosAprovados / $orcamentosCount) * 100) : 0;
         
         $procedimentosCount = ProcedimentoRealizado::where('paciente_id', $patient->id)->count();

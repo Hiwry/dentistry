@@ -4,6 +4,7 @@ use App\Http\Controllers\Web\AuthController;
 use App\Http\Controllers\Web\AtendimentoController;
 use App\Http\Controllers\Web\ConsultaTipoController;
 use App\Http\Controllers\Web\PacienteController;
+use App\Http\Controllers\Web\CampanhaController;
 use App\Http\Controllers\Web\PlanoController;
 use App\Http\Controllers\Web\EvolutionApiController;
 use App\Models\Financiamento;
@@ -114,9 +115,7 @@ Route::middleware('auth')->group(function () {
     })->name('financeiro.index');
 
     // Campanhas
-    Route::get('/campanhas', function () {
-        return view('campanhas.index');
-    })->name('campanhas.index');
+    Route::get('/campanhas', [CampanhaController::class, 'index'])->name('campanhas.index');
 
     // Relatórios
     Route::get('/relatorios', function () {

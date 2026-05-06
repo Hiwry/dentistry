@@ -364,12 +364,44 @@
         .search-panel input {
             width: 100%;
             height: 52px;
-            padding: 0 64px 0 48px;
+            padding: 0 110px 0 58px;
             border-radius: 16px;
             border: 1px solid rgba(210, 223, 240, 0.96);
             background: #ffffff;
             color: var(--ink);
             font-size: 0.96rem;
+            transition: all 0.2s ease;
+        }
+
+        .search-panel input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 4px rgba(24, 184, 190, 0.08);
+            outline: none;
+        }
+
+        .search-panel .global-search-btn {
+            position: absolute;
+            right: 8px;
+            top: 8px;
+            bottom: 8px;
+            padding: 0 20px;
+            background: var(--accent);
+            color: #ffffff;
+            border: none;
+            border-radius: 12px;
+            font-size: 0.82rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+            z-index: 10;
+        }
+
+        .search-panel .global-search-btn:hover {
+            background: var(--accent-dark);
+            transform: translateY(-1px);
         }
 
         .search-panel input:focus {
@@ -854,11 +886,11 @@
                         </div>
                     </div>
 
-                    <label class="search-panel">
-                        <i class="fas fa-magnifying-glass"></i>
-                        <input type="text" id="globalSearchInput" placeholder="@yield('topbar-search-placeholder', 'Buscar pacientes, agendamentos, prontuários...')">
-                        <span class="search-shortcut">Ctrl K</span>
-                    </label>
+                    <form action="{{ route('pacientes.index') }}" method="GET" class="search-panel">
+                        <i class="fas fa-magnifying-glass" style="position: absolute; left: 22px; top: 50%; transform: translateY(-50%); color: #7e91ae; pointer-events: none; z-index: 2;"></i>
+                        <input type="text" name="search" id="globalSearchInput" value="{{ request('search') }}" placeholder="@yield('topbar-search-placeholder', 'Buscar pacientes, agendamentos, prontuários...')">
+                        <button type="submit" class="global-search-btn">Buscar</button>
+                    </form>
 
                     <div class="topbar-right">
                         <div class="dropdown-wrapper">

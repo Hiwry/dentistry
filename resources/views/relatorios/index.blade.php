@@ -65,6 +65,24 @@
         $statusLabels = ['Sem dados'];
         $statusData = [1];
     }
+
+    $dentistPerf = \App\Models\User::where('tenant_id', $tenantId)
+        ->whereIn('role', ['dentista', 'admin'])
+        ->get()
+        ->map(function($u) use ($tenantId, $monthStart, $monthEnd, $consultas) {
+            $count = \App\Models\Consulta::where('tenant_id', $tenantId)
+                ->where('dentista_id', $u->id)
+                ->whereBetween('data_hora', [$monthStart, $monthEnd])
+                ->count();
+            return [
+                'name' => $u->name,
+                'pct' => $consultas > 0 ? round(($count / $consultas) * 100) : 0
+            ];
+        })
+        ->sortByDesc('pct')
+        ->take(5)
+        ->values()
+        ->toArray();
 @endphp
 
 @push('styles')

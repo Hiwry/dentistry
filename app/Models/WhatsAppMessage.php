@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class WhatsAppMessage extends Model
 {
     use HasFactory, SoftDeletes;
+    
+    protected $table = 'whatsapp_messages';
 
     protected $fillable = [
         'tenant_id',
