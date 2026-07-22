@@ -43,6 +43,31 @@ class Anamnese extends Model
         'termo_veracidade',
         'preenchido_por_id',
         'observacoes_medicas',
+        
+        // Infantil
+        'habito_chupeta',
+        'habito_mamadeira',
+        'habito_succao_digital',
+        'historico_pediatrico',
+        'tipo_denticao',
+        'prevencao',
+
+        // Idoso
+        'uso_protese',
+        'xerostomia',
+        'mobilidade_dentaria',
+        'grau_mobilidade',
+        'doencas_cronicas',
+        'risco_periodontal',
+
+        // Ortodontico
+        'tipo_aparelho',
+        'data_instalacao_aparelho',
+        'manutencoes_aparelho',
+        'elasticos_aparelho',
+        'quebras_aparelho',
+        'evolucao_ortodontica',
+        'previsao_termino_aparelho',
     ];
 
     protected $casts = [
@@ -57,6 +82,15 @@ class Anamnese extends Model
         'risco_infeccioso' => 'boolean',
         'profilaxia_antibiotica' => 'boolean',
         'termo_veracidade' => 'boolean',
+        
+        // Casts novos
+        'habito_chupeta' => 'boolean',
+        'habito_mamadeira' => 'boolean',
+        'habito_succao_digital' => 'boolean',
+        'xerostomia' => 'boolean',
+        'mobilidade_dentaria' => 'boolean',
+        'data_instalacao_aparelho' => 'date',
+        'previsao_termino_aparelho' => 'date',
     ];
 
     public static function gerarTokenPublico(): string

@@ -1,6 +1,26 @@
 @php
-    $upperTeethNumbers = ['18','17','16','15','14','13','12','11','21','22','23','24','25','26','27','28'];
-    $lowerTeethNumbers = ['48','47','46','45','44','43','42','41','31','32','33','34','35','36','37','38'];
+    $quadrantes = [
+        'Q1' => [
+            'titulo' => '1º Quadrante',
+            'nome' => 'Superior Direito',
+            'dentes' => ['18', '17', '16', '15', '14', '13', '12', '11'],
+        ],
+        'Q2' => [
+            'titulo' => '2º Quadrante',
+            'nome' => 'Superior Esquerdo',
+            'dentes' => ['21', '22', '23', '24', '25', '26', '27', '28'],
+        ],
+        'Q4' => [
+            'titulo' => '4º Quadrante',
+            'nome' => 'Inferior Direito',
+            'dentes' => ['48', '47', '46', '45', '44', '43', '42', '41'],
+        ],
+        'Q3' => [
+            'titulo' => '3º Quadrante',
+            'nome' => 'Inferior Esquerdo',
+            'dentes' => ['31', '32', '33', '34', '35', '36', '37', '38'],
+        ],
+    ];
     $odontogramData = $prontuario->dentes ?? [];
     $conditionToTone = [
         'carie' => 'treatment',
@@ -106,110 +126,143 @@
         }
         .odontogram-board {
             min-width: 860px;
-            display: grid;
-            gap: 0;
             padding: 8px 0 4px;
         }
-        .odontogram-row {
+        .odontogram-quadrantes {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .arcada {
             display: grid;
-            grid-template-columns: repeat(16, minmax(0, 1fr));
-            gap: 0;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+        .quadrante {
+            border: 1px solid #d8e2f0;
+            border-radius: 14px;
+            padding: 14px;
+            background: #ffffff;
+        }
+        .quadrante-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            border-bottom: 1px solid #f1f5f9;
+            padding-bottom: 6px;
+        }
+        .quadrante-titulo {
+            font-weight: 700;
+            color: #1f3f68;
+            font-size: 14px;
+        }
+        .quadrante-nome {
+            font-size: 12px;
+            color: #71839b;
+        }
+        .lista-dentes {
+            display: flex;
+            justify-content: center;
             align-items: end;
+            gap: 8px;
+            flex-wrap: nowrap;
         }
-        .odontogram-row.lower-arch {
-            align-items: start;
+        .dente-btn {
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 10px;
+            transition: 0.2s;
+            text-align: center;
         }
-        .odontogram-midline {
-            border-top: 1px dashed #cbd5e1;
-            margin: 14px 0;
-            width: 100%;
+        .dente-btn:hover {
+            background: #eef8fa;
         }
         .tooth-item {
-            appearance: none;
-            border: 0;
-            background: transparent;
+            width: 44px;
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 7px;
             position: relative;
-            cursor: pointer;
-            padding: 4px 3px;
-            border-radius: 8px;
-            transition: background 0.2s, transform 0.2s;
+            padding: 4px 2px;
+            border-radius: 10px;
+            border: 2px solid transparent;
+            transition: all 0.2s ease;
+            box-sizing: border-box;
+            background: transparent;
         }
         .tooth-item:hover {
-            background: rgba(37, 99, 235, 0.06);
-            transform: translateY(-3px);
+            background: #f8fafc;
         }
-        .tooth-item.selected {
-            background: rgba(37, 99, 235, 0.1);
+        .tooth-item.selected, .tooth-item.selecionado {
+            border: 2px dashed #f59e0b !important;
+            background: rgba(245, 158, 11, 0.05) !important;
+            border-radius: 10px;
         }
-        .tooth-figure {
-            width: auto;
-            height: 82px;
-            display: block;
-            margin: 0 auto;
-            opacity: 0.7;
-            filter: brightness(0) saturate(100%) invert(51%) sepia(9%) saturate(384%) hue-rotate(179deg);
-            transition: filter 0.2s, opacity 0.2s, transform 0.2s;
+        .tooth-top-pin {
+            height: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            width: 100%;
         }
-        .tooth-item:hover .tooth-figure,
-        .tooth-item.selected .tooth-figure {
-            opacity: 1;
-            transform: scale(1.05);
+        .top-status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
         }
-        .tooth-item.observation .tooth-figure {
-            filter: brightness(0) saturate(100%) invert(56%) sepia(70%) saturate(464%) hue-rotate(137deg);
-            opacity: 0.9;
-        }
-        .tooth-item.treatment .tooth-figure {
-            filter: brightness(0) saturate(100%) invert(44%) sepia(85%) saturate(1637%) hue-rotate(205deg);
-            opacity: 0.9;
-        }
-        .tooth-item.follow-up .tooth-figure {
-            filter: brightness(0) saturate(100%) invert(62%) sepia(76%) saturate(1203%) hue-rotate(2deg);
-            opacity: 0.9;
-        }
-        .tooth-number {
-            color: #5f7696;
-            font-size: 12px;
-            font-weight: 700;
-            line-height: 1;
-        }
-        .tooth-dot {
+        .pin-line-wrapper {
             position: absolute;
-            top: 0;
-            right: 8px;
-            width: 9px;
-            height: 9px;
-            border-radius: 999px;
-            display: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
         }
-        .lower-arch .tooth-dot {
-            top: auto;
-            bottom: 0;
-        }
-        .tooth-item.observation .tooth-dot,
-        .tooth-item.treatment .tooth-dot,
-        .tooth-item.follow-up .tooth-dot {
-            display: block;
-        }
-        .tooth-item.observation .tooth-dot,
-        .legend-observation::before {
-            background: #18b8be;
-        }
-        .tooth-item.treatment .tooth-dot,
-        .legend-treatment::before {
-            background: #3b82f6;
-        }
-        .tooth-item.follow-up .tooth-dot,
-        .legend-follow-up::before {
-            background: #f59e0b;
-        }
+        .upper-arch .pin-line-wrapper { top: 0; }
+        .lower-arch .pin-line-wrapper { bottom: 0; }
+        .pin-dot-head { width: 8px; height: 8px; border-radius: 50%; background: #10b981; }
+        .pin-vertical-stem { width: 2px; height: 18px; background: #10b981; }
+        .tooth-button { background: transparent; border: none; padding: 0; cursor: pointer; position: relative; }
+        .tooth-image-wrap { position: relative; width: 42px; height: 68px; display: flex; align-items: center; justify-content: center; }
+        .tooth-figure { max-width: 38px; max-height: 64px; width: auto; height: auto; display: block; position: relative; z-index: 1; opacity: 0.85; }
+        .tooth-figure path, .tooth-figure .fil0 { fill: #64748b !important; stroke: none !important; }
+        .tooth-faces-svg { position: absolute; z-index: 6; width: 20px; height: 20px; pointer-events: none; opacity: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.12)); }
+        .upper-arch .tooth-faces-svg { bottom: 2px; left: 50%; transform: translateX(-50%); }
+        .lower-arch .tooth-faces-svg { top: 2px; left: 50%; transform: translateX(-50%); }
+        .tooth-face-polygon { stroke: transparent; stroke-width: 1px; fill: transparent; transition: fill 0.15s ease, stroke 0.15s ease; }
+        .tooth-face-polygon[data-filled="true"] { stroke: rgba(0, 0, 0, 0.25); }
+        .tooth-extraction-x { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 7; pointer-events: none; display: none; }
+        .tooth-item.is-extracted .tooth-extraction-x,
+        .tooth-button.extracted .tooth-extraction-x,
+        .tooth-item.cond-extracao .tooth-extraction-x,
+        .tooth-item.cond-ausente .tooth-extraction-x { display: block; }
+        .tooth-number { color: #1e293b; font-size: 12px; font-weight: 800; line-height: 1; margin-top: 4px; }
+        .tooth-status-dots { display: flex; gap: 3px; align-items: center; justify-content: center; min-height: 8px; margin-top: 3px; }
+        .status-dot-item { width: 5px; height: 5px; border-radius: 50%; display: inline-block; }
         .record-legend {
-            display: grid;
-            grid-template-columns: repeat(3, auto);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 16px;
+            padding-top: 14px;
+            border-top: 1px solid #e2e8f0;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .legend-items { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+        .legend-item-dot { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 700; color: #475569; }
+        .legend-item-dot::before { content: ''; width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+        .legend-item-dot.obs::before { background: #14b8a6; }
+        .legend-item-dot.treat::before { background: #3b82f6; }
+        .legend-item-dot.progress::before { background: #8b5cf6; }
+        .legend-item-dot.done::before { background: #10b981; }
+        .legend-item-dot.followup::before { background: #f59e0b; }
+        .legend-item-dot.urgent::before { background: #ef4444; }
+        .legend-extracted-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; background: #fef2f2; border: 1px solid #fca5a5; color: #dc2626; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
             justify-content: start;
             align-items: center;
             gap: 56px;
@@ -321,28 +374,84 @@
             </div>
             <div class="odontogram-wrap">
                 <div class="odontogram-board" id="odontogram" role="img" aria-label="Odontograma FDI">
-                    <div class="odontogram-row upper-arch">
-                        @foreach ($upperTeethNumbers as $number)
-                            @php $tone = $toothTone($number); @endphp
-                            <button class="tooth-item {{ $tone }}" type="button" data-tooth="{{ $number }}" data-tone="{{ $tone }}" aria-label="Dente {{ $number }}">
-                                <span class="tooth-dot"></span>
-                                @include('atendimento.partials.tooth-svg', ['toothNumber' => $number])
-                                <span class="tooth-number">{{ $number }}</span>
-                            </button>
-                        @endforeach
-                    </div>
+                    <div class="odontogram-quadrantes">
+                        <!-- Arcada Superior -->
+                        <div class="arcada">
+                            <!-- Q1 - Superior Direito -->
+                            <div class="quadrante">
+                                <div class="quadrante-header">
+                                    <span class="quadrante-titulo">{{ $quadrantes['Q1']['titulo'] }}</span>
+                                    <span class="quadrante-nome">{{ $quadrantes['Q1']['nome'] }}</span>
+                                </div>
+                                <div class="lista-dentes">
+                                    @foreach ($quadrantes['Q1']['dentes'] as $number)
+                                        @php $tone = $toothTone($number); @endphp
+                                        <button class="tooth-item dente-btn {{ $tone }}" type="button" data-tooth="{{ $number }}" data-dente="{{ $number }}" data-tone="{{ $tone }}" aria-label="Dente {{ $number }}">
+                                            <span class="tooth-dot"></span>
+                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $number])
+                                            <span class="tooth-number dente-numero">{{ $number }}</span>
+                                        </button>
+                                    @endforeach
+                                </div>
+                            </div>
 
-                    <div class="odontogram-midline"></div>
+                            <!-- Q2 - Superior Esquerdo -->
+                            <div class="quadrante">
+                                <div class="quadrante-header">
+                                    <span class="quadrante-titulo">{{ $quadrantes['Q2']['titulo'] }}</span>
+                                    <span class="quadrante-nome">{{ $quadrantes['Q2']['nome'] }}</span>
+                                </div>
+                                <div class="lista-dentes">
+                                    @foreach ($quadrantes['Q2']['dentes'] as $number)
+                                        @php $tone = $toothTone($number); @endphp
+                                        <button class="tooth-item dente-btn {{ $tone }}" type="button" data-tooth="{{ $number }}" data-dente="{{ $number }}" data-tone="{{ $tone }}" aria-label="Dente {{ $number }}">
+                                            <span class="tooth-dot"></span>
+                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $number])
+                                            <span class="tooth-number dente-numero">{{ $number }}</span>
+                                        </button>
+                                    @endforeach
+                                </div>
+                            </div>
+                        </div>
 
-                    <div class="odontogram-row lower-arch">
-                        @foreach ($lowerTeethNumbers as $number)
-                            @php $tone = $toothTone($number); @endphp
-                            <button class="tooth-item {{ $tone }}" type="button" data-tooth="{{ $number }}" data-tone="{{ $tone }}" aria-label="Dente {{ $number }}">
-                                <span class="tooth-number">{{ $number }}</span>
-                                @include('atendimento.partials.tooth-svg', ['toothNumber' => $number])
-                                <span class="tooth-dot"></span>
-                            </button>
-                        @endforeach
+                        <!-- Arcada Inferior -->
+                        <div class="arcada">
+                            <!-- Q4 - Inferior Direito -->
+                            <div class="quadrante">
+                                <div class="quadrante-header">
+                                    <span class="quadrante-titulo">{{ $quadrantes['Q4']['titulo'] }}</span>
+                                    <span class="quadrante-nome">{{ $quadrantes['Q4']['nome'] }}</span>
+                                </div>
+                                <div class="lista-dentes">
+                                    @foreach ($quadrantes['Q4']['dentes'] as $number)
+                                        @php $tone = $toothTone($number); @endphp
+                                        <button class="tooth-item dente-btn {{ $tone }}" type="button" data-tooth="{{ $number }}" data-dente="{{ $number }}" data-tone="{{ $tone }}" aria-label="Dente {{ $number }}">
+                                            <span class="tooth-number dente-numero">{{ $number }}</span>
+                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $number])
+                                            <span class="tooth-dot"></span>
+                                        </button>
+                                    @endforeach
+                                </div>
+                            </div>
+
+                            <!-- Q3 - Inferior Esquerdo -->
+                            <div class="quadrante">
+                                <div class="quadrante-header">
+                                    <span class="quadrante-titulo">{{ $quadrantes['Q3']['titulo'] }}</span>
+                                    <span class="quadrante-nome">{{ $quadrantes['Q3']['nome'] }}</span>
+                                </div>
+                                <div class="lista-dentes">
+                                    @foreach ($quadrantes['Q3']['dentes'] as $number)
+                                        @php $tone = $toothTone($number); @endphp
+                                        <button class="tooth-item dente-btn {{ $tone }}" type="button" data-tooth="{{ $number }}" data-dente="{{ $number }}" data-tone="{{ $tone }}" aria-label="Dente {{ $number }}">
+                                            <span class="tooth-number dente-numero">{{ $number }}</span>
+                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $number])
+                                            <span class="tooth-dot"></span>
+                                        </button>
+                                    @endforeach
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="record-legend">
@@ -438,7 +547,7 @@
                 const data = state[number] || {};
                 const tone = toneForData(data);
 
-                tooth.classList.remove('observation', 'treatment', 'follow-up', 'selected');
+                tooth.classList.remove('observation', 'treatment', 'follow-up', 'selected', 'selecionado');
                 tooth.dataset.tone = tone;
 
                 if (tone) {
@@ -454,8 +563,8 @@
                     tooth: tooth.dataset.tooth,
                     face: Array.isArray(data.faces) && data.faces.length ? data.faces[0] : 'oclusal'
                 };
-                toothElements.forEach(item => item.classList.remove('selected'));
-                tooth.classList.add('selected');
+                toothElements.forEach(item => item.classList.remove('selected', 'selecionado'));
+                tooth.classList.add('selected', 'selecionado');
                 openTooltip(event.clientX, event.clientY);
             });
         });

@@ -7,6 +7,11 @@ use App\Http\Controllers\Web\PacienteController;
 use App\Http\Controllers\Web\CampanhaController;
 use App\Http\Controllers\Web\PlanoController;
 use App\Http\Controllers\Web\EvolutionApiController;
+use App\Http\Controllers\Web\ConfiguracaoDoencaController;
+use App\Http\Controllers\Web\ConfiguracaoMedicamentoController;
+use App\Http\Controllers\Web\ConfiguracaoProcedimentoController;
+use App\Http\Controllers\Web\ConfiguracaoExameController;
+use App\Http\Controllers\Web\TemplateClinicoController;
 use App\Models\Financiamento;
 use App\Models\Orcamento;
 use App\Models\Prontuario;
@@ -27,6 +32,13 @@ Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 Route::post('/anamnese/{token}', [\App\Http\Controllers\Api\AnamneseController::class, 'preencher'])
     ->withoutMiddleware([VerifyCsrfToken::class])
     ->name('anamnese.preencher');
+
+Route::get('/agenda/confirmacao/{token}', [\App\Http\Controllers\Web\PublicConfirmationController::class, 'show'])
+    ->name('agenda.confirmacao');
+
+Route::post('/agenda/confirmacao/{token}', [\App\Http\Controllers\Web\PublicConfirmationController::class, 'confirm'])
+    ->withoutMiddleware([VerifyCsrfToken::class])
+    ->name('agenda.confirmacao.submit');
 
 Route::get('/orcamento/{token}', function (string $token) {
     $orcamento = Orcamento::with(['tenant', 'paciente', 'dentista'])
@@ -89,9 +101,15 @@ Route::middleware('auth')->group(function () {
     Route::delete('/atendimento/{consulta}/plano-item/{item}', [\App\Http\Controllers\Web\PlanoTratamentoController::class, 'destroy'])->name('atendimento.plano.destroy');
     Route::post('/atendimento/{consulta}/gerar-orcamento', [\App\Http\Controllers\Web\PlanoTratamentoController::class, 'gerarOrcamento'])->name('atendimento.orcamento.gerar');
     Route::post('/atendimento/{consulta}/procedimento', [\App\Http\Controllers\Web\ProcedimentoRealizadoController::class, 'store'])->name('atendimento.procedimento.store');
+    Route::delete('/atendimento/{consulta}/procedimento/{procedimento}', [\App\Http\Controllers\Web\ProcedimentoRealizadoController::class, 'destroy'])->name('atendimento.procedimento.destroy');
+    Route::get('/atendimento/{consulta}/evolucoes', [\App\Http\Controllers\Web\EvolucaoClinicaController::class, 'index'])->name('atendimento.evolucoes.index');
+    Route::put('/atendimento/evolucao/{registro}', [\App\Http\Controllers\Web\EvolucaoClinicaController::class, 'update'])->name('atendimento.evolucao.update');
     Route::post('/atendimento/{consulta}/documento', [\App\Http\Controllers\Web\DocumentoClinicoController::class, 'store'])->name('atendimento.documento.store');
+    Route::get('/atendimento/{consulta}/documento/{documento}', [\App\Http\Controllers\Web\DocumentoClinicoController::class, 'show'])->name('atendimento.documento.show');
     Route::put('/atendimento/{consulta}/documento/{documento}', [\App\Http\Controllers\Web\DocumentoClinicoController::class, 'update'])->name('atendimento.documento.update');
+    Route::get('/atendimento/{consulta}/documento/{documento}/pdf', [\App\Http\Controllers\Web\DocumentoClinicoController::class, 'pdf'])->name('atendimento.documento.pdf');
     Route::post('/atendimento/{consulta}/anexo', [\App\Http\Controllers\Web\AnexoClinicoController::class, 'store'])->name('atendimento.anexo.store');
+    Route::post('/atendimento/{consulta}/procedimento/{procedimento}/pagar', [\App\Http\Controllers\Web\ProcedimentoRealizadoController::class, 'registrarPagamento'])->name('atendimento.procedimento.pagar');
     Route::delete('/atendimento/{consulta}/anexo/{anexo}', [\App\Http\Controllers\Web\AnexoClinicoController::class, 'destroy'])->name('atendimento.anexo.destroy');
     Route::post('/atendimento/{consulta}/laboratorio', [\App\Http\Controllers\Web\PedidoLaboratorioController::class, 'store'])->name('atendimento.laboratorio.store');
     Route::post('/atendimento/{consulta}/whatsapp/orientacoes', [\App\Http\Controllers\Web\WhatsAppController::class, 'sendOrientations'])->name('atendimento.whatsapp.orientacoes');
@@ -100,6 +118,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/atendimento/periodontograma/{periodontograma}', function (\App\Models\Periodontograma $periodontograma) {
         return response()->json($periodontograma);
     })->name('atendimento.periodontograma.show');
+
+    Route::get('/atendimento/dente-detalhes/{paciente}/{dente}', [AtendimentoController::class, 'denteDetalhes'])->name('atendimento.dente.detalhes');
+    Route::post('/atendimento/{consulta}/exame', [AtendimentoController::class, 'storeExame'])->name('atendimento.exame.store');
+    Route::post('/atendimento/{consulta}/exame/{exame}/update', [AtendimentoController::class, 'updateExame'])->name('atendimento.exame.update');
+    Route::delete('/atendimento/{consulta}/exame/{exame}', [AtendimentoController::class, 'destroyExame'])->name('atendimento.exame.destroy');
+
+    Route::get('/atendimento/doenca-detalhes/{doenca}', [AtendimentoController::class, 'doencaDetalhes'])->name('atendimento.doenca.detalhes');
+    Route::post('/atendimento/paciente-medicamento/adicionar', [AtendimentoController::class, 'adicionarMedicamentoPaciente'])->name('atendimento.paciente-medicamento.store');
+    Route::delete('/atendimento/paciente-medicamento/{medicamento}/remover', [AtendimentoController::class, 'removerMedicamentoPaciente'])->name('atendimento.paciente-medicamento.destroy');
 
     Route::get('/prontuarios/{prontuario}/odontograma', function (Prontuario $prontuario) {
         abort_unless($prontuario->tenant_id === Auth::user()->tenant_id, 404);
@@ -137,4 +164,25 @@ Route::middleware('auth')->group(function () {
     Route::post('/configuracoes/planos', [PlanoController::class, 'store'])->name('planos.store');
     Route::put('/configuracoes/planos/{plano}', [PlanoController::class, 'update'])->name('planos.update');
     Route::delete('/configuracoes/planos/{plano}', [PlanoController::class, 'destroy'])->name('planos.destroy');
+
+    // Novas rotas de cadastros administrativos (Milestone 2)
+    Route::post('/configuracoes/doencas', [ConfiguracaoDoencaController::class, 'store'])->name('configuracoes.doencas.store');
+    Route::put('/configuracoes/doencas/{doenca}', [ConfiguracaoDoencaController::class, 'update'])->name('configuracoes.doencas.update');
+    Route::delete('/configuracoes/doencas/{doenca}', [ConfiguracaoDoencaController::class, 'destroy'])->name('configuracoes.doencas.destroy');
+
+    Route::post('/configuracoes/medicamentos', [ConfiguracaoMedicamentoController::class, 'store'])->name('configuracoes.medicamentos.store');
+    Route::put('/configuracoes/medicamentos/{medicamento}', [ConfiguracaoMedicamentoController::class, 'update'])->name('configuracoes.medicamentos.update');
+    Route::delete('/configuracoes/medicamentos/{medicamento}', [ConfiguracaoMedicamentoController::class, 'destroy'])->name('configuracoes.medicamentos.destroy');
+
+    Route::post('/configuracoes/procedimentos', [ConfiguracaoProcedimentoController::class, 'store'])->name('configuracoes.procedimentos.store');
+    Route::put('/configuracoes/procedimentos/{procedimento}', [ConfiguracaoProcedimentoController::class, 'update'])->name('configuracoes.procedimentos.update');
+    Route::delete('/configuracoes/procedimentos/{procedimento}', [ConfiguracaoProcedimentoController::class, 'destroy'])->name('configuracoes.procedimentos.destroy');
+
+    Route::post('/configuracoes/exames', [ConfiguracaoExameController::class, 'store'])->name('configuracoes.exames.store');
+    Route::put('/configuracoes/exames/{exame}', [ConfiguracaoExameController::class, 'update'])->name('configuracoes.exames.update');
+    Route::delete('/configuracoes/exames/{exame}', [ConfiguracaoExameController::class, 'destroy'])->name('configuracoes.exames.destroy');
+
+    Route::post('/configuracoes/templates', [TemplateClinicoController::class, 'store'])->name('configuracoes.templates.store');
+    Route::put('/configuracoes/templates/{template}', [TemplateClinicoController::class, 'update'])->name('configuracoes.templates.update');
+    Route::delete('/configuracoes/templates/{template}', [TemplateClinicoController::class, 'destroy'])->name('configuracoes.templates.destroy');
 });

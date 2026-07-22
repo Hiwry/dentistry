@@ -137,7 +137,7 @@
             $day = $weekStart->copy()->addDays($i);
             $dayApps = $weekAppointments->get($day->format('Y-m-d')) ?? collect();
         @endphp
-        <div class="week-column">
+        <div class="week-column" data-date="{{ $day->format('Y-m-d') }}">
             <div class="week-day-header">
                 <span>{{ $day->translatedFormat('D') }}</span>
                 <strong>{{ $day->day }}</strong>
@@ -168,7 +168,7 @@
             $dayApps = $monthAppointments->get($day->format('Y-m-d')) ?? collect();
             $isOtherMonth = !$day->isSameMonth($monthStart);
         @endphp
-        <div class="month-day-cell {{ $isOtherMonth ? 'other-month' : '' }} {{ $day->isToday() ? 'is-today' : '' }}">
+        <div class="month-day-cell {{ $isOtherMonth ? 'other-month' : '' }} {{ $day->isToday() ? 'is-today' : '' }}" data-date="{{ $day->format('Y-m-d') }}">
             <div class="month-day-number">{{ $day->day }}</div>
             @foreach($dayApps->take(3) as $app)
                 <a href="{{ $buildUrl($day, null, null, $app['id']) }}" 

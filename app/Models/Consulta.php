@@ -27,11 +27,23 @@ class Consulta extends Model
         'convenio',
         'observacoes',
         'origem',
+        'token_confirmacao',
     ];
 
     protected $casts = [
         'data_hora' => 'datetime',
     ];
+
+    protected static function boot()
+    {
+        parent::boot();
+
+        static::creating(function ($consulta) {
+            if (empty($consulta->token_confirmacao)) {
+                $consulta->token_confirmacao = \Illuminate\Support\Str::random(64);
+            }
+        });
+    }
 
     public function tenant(): BelongsTo
     {

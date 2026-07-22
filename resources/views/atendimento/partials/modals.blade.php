@@ -97,27 +97,82 @@
     </div>
 </div>
 
-{{-- Procedimento Modal --}}
+{{-- Procedimento Modal - Enhanced with plan linking and autocomplete --}}
 <div class="modal-overlay" id="procModal">
     <div class="modal-box">
-        <h3>Registrar procedimento realizado</h3>
-        <form action="{{ route('atendimento.procedimento.store', $selectedConsulta) }}" method="POST">@csrf
+        <h3><i class="fas fa-check-circle" style="color:#10b981"></i> Registrar procedimento realizado</h3>
+        <div id="procPlanoLinkInfo" style="display:none;margin-bottom:12px;padding:10px 14px;border-radius:12px;background:rgba(99,102,241,0.06);border:1px solid rgba(99,102,241,0.15);font-size:.82rem;color:#6366f1">
+            <i class="fas fa-link"></i> <span id="procPlanoLinkText">Vinculado ao plano de tratamento</span>
+        </div>
+        <form id="procForm" action="{{ route('atendimento.procedimento.store', $selectedConsulta) }}" method="POST">@csrf
             <div style="display:grid;gap:12px">
-                <div class="form-group"><label>Procedimento *</label><input name="procedimento" class="care-input" placeholder="Procedimento executado" required></div>
+                <div class="form-group">
+                    <label>Procedimento *</label>
+                    <input name="procedimento" id="procProcedimento" class="care-input" placeholder="Procedimento executado" required list="procAutoList">
+                    <datalist id="procAutoList">
+                        @foreach($configuracoesProcedimentos ?? collect() as $cp)
+                        <option value="{{ $cp->nome }}" data-tuss="{{ $cp->codigo_tuss }}" data-valor="{{ $cp->valor_sugerido }}">
+                        @endforeach
+                    </datalist>
+                </div>
                 <div class="form-row">
-                    <div class="form-group"><label>Dente/Região</label><input name="dente_regiao" class="care-input" placeholder="Ex: 36"></div>
-                    <div class="form-group"><label>Código TUSS</label><input name="codigo_tuss" class="care-input" placeholder="Se aplicável"></div>
+                    <div class="form-group"><label>Dente/Região</label><input name="dente_regiao" id="procDenteRegiao" class="care-input" placeholder="Ex: 36"></div>
+                    <div class="form-group"><label>Código TUSS</label><input name="codigo_tuss" id="procCodigoTuss" class="care-input" placeholder="Se aplicável"></div>
                 </div>
                 <div class="form-row">
                     <div class="form-group"><label>Quantidade</label><input name="quantidade" type="number" class="care-input" value="1" min="1"></div>
-                    <div class="form-group"><label>Valor (R$)</label><input name="valor" type="number" class="care-input" step="0.01" min="0" value="0"></div>
+                    <div class="form-group"><label>Valor (R$)</label><input name="valor" id="procValor" type="number" class="care-input" step="0.01" min="0" value="0"></div>
+                </div>
+                <div class="form-group">
+                    <label>Vincular ao Plano de Tratamento</label>
+                    <select name="plano_item_id" id="procPlanoItemId" class="care-input" onchange="onProcPlanoChange(this)">
+                        <option value="">Nenhum (procedimento avulso)</option>
+                        @foreach($planoTratamento->whereIn('status', ['aceito','em_andamento']) ?? collect() as $pi)
+                        <option value="{{ $pi->id }}" data-proc="{{ $pi->procedimento }}" data-dente="{{ $pi->dente_regiao }}" data-valor="{{ $pi->valor_estimado }}" data-sessoes="{{ $pi->sessoes }}" data-realizadas="{{ $pi->sessoes_realizadas }}">
+                            {{ $pi->procedimento }} ({{ $pi->dente_regiao ?: 'Geral' }}) — {{ $pi->sessoes_realizadas }}/{{ $pi->sessoes }} sessões
+                        </option>
+                        @endforeach
+                    </select>
                 </div>
                 <div class="form-group"><label>Materiais</label><textarea name="materiais" class="care-textarea" rows="2" placeholder="Materiais utilizados"></textarea></div>
+                <div class="form-group"><label>Notas de evolução</label><textarea name="notas_evolucao" class="care-textarea" rows="2" placeholder="Anotações clínicas sobre o procedimento"></textarea></div>
                 <div style="display:flex;gap:10px;justify-content:flex-end">
-                    <button type="button" class="care-button is-secondary" onclick="closeModal('procModal')">Cancelar</button>
+                    <button type="button" class="care-button is-secondary" onclick="closeProcModal()">Cancelar</button>
                     <button type="submit" class="care-button is-primary"><i class="fas fa-check"></i> Registrar</button>
                 </div>
             </div>
         </form>
     </div>
 </div>
+
+{{-- Payment Modal --}}
+<div class="modal-overlay" id="paymentModal">
+    <div class="modal-box" style="max-width:400px">
+        <h3><i class="fas fa-dollar-sign" style="color:#10b981"></i> Registrar Recebimento</h3>
+        <form id="paymentForm" onsubmit="return false">
+            <input type="hidden" id="paymentProcId">
+            <div style="display:grid;gap:12px;margin-top:10px">
+                <div>
+                    <strong>Valor a receber:</strong>
+                    <span id="paymentValorDisplay" style="font-size:1.2rem;color:#10b981;font-weight:bold;margin-left:5px">R$ 0,00</span>
+                </div>
+                <div class="form-group">
+                    <label>Forma de Pagamento *</label>
+                    <select id="paymentFormaPagamento" class="care-input" required>
+                        <option value="pix" selected>PIX</option>
+                        <option value="dinheiro">Dinheiro</option>
+                        <option value="cartao_credito">Cartão de Crédito</option>
+                        <option value="cartao_debito">Cartão de Débito</option>
+                        <option value="boleto">Boleto</option>
+                        <option value="convenio">Convênio</option>
+                    </select>
+                </div>
+                <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px">
+                    <button type="button" class="care-button is-secondary" onclick="closeModal('paymentModal')">Cancelar</button>
+                    <button type="button" class="care-button is-primary" onclick="confirmPayment()"><i class="fas fa-check"></i> Confirmar Pagamento</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+

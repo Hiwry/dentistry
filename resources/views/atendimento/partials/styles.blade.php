@@ -59,14 +59,22 @@
 .assessment-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.assessment-field{display:grid;gap:8px}
 .assessment-value{min-height:48px;padding:0 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;color:#425979;font-size:.9rem;font-weight:700}
 .form-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.odontogram-shell{display:grid;gap:0;background:#fff;padding:20px 10px;border-radius:20px}
-.odontogram-row{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:0;align-items:end}.odontogram-row.lower-arch{align-items:start}
-.odontogram-midline{border-top:1px dashed #cbd5e1;margin:14px 0;width:100%}
-.tooth-item{display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;cursor:pointer;padding:4px;transition:all .2s;border-radius:8px}
-.tooth-item:hover{background:rgba(59,130,246,0.04);transform:translateY(-4px)}.tooth-item.selected{background:rgba(59,130,246,0.08);box-shadow:0 4px 12px rgba(59,130,246,0.15)}
-.tooth-item:active{transform:scale(0.92)}
-.tooth-figure{width:auto;height:80px;display:block;margin:0 auto;transition:all .2s;filter:brightness(0) saturate(100%) invert(50%) sepia(10%) saturate(300%) hue-rotate(180deg);opacity:.7}
-.tooth-item.selected .tooth-figure{filter:brightness(0) saturate(100%) invert(35%) sepia(85%) saturate(2000%) hue-rotate(210deg);opacity:1;transform:scale(1.08)}
+.odontogram-shell{display:grid;gap:16px;background:#fff;padding:20px;border-radius:20px}
+.odontogram-quadrantes{display:flex;flex-direction:column;gap:16px}
+.arcada{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.quadrante{border:1px solid #e2e8f0;border-radius:16px;padding:12px 14px;background:#ffffff;transition:border-color 0.2s}
+.quadrante:hover{border-color:#cbd5e1}
+.quadrante-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid #f1f5f9;padding-bottom:6px}
+.quadrante-titulo{font-weight:800;color:var(--accent-dark);font-size:0.82rem;text-transform:uppercase;letter-spacing:0.03em}
+.quadrante-nome{font-size:0.76rem;color:var(--muted);font-weight:700}
+.lista-dentes{display:flex;justify-content:center;align-items:end;gap:6px;flex-wrap:nowrap}
+.dente-btn{border:none;background:transparent;cursor:pointer;padding:4px;border-radius:10px;transition:0.2s;text-align:center}
+.tooth-item{display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;cursor:pointer;padding:6px 4px;transition:all .2s;border-radius:10px;border:none;background:transparent;text-align:center}
+.tooth-item:hover{background:rgba(24,184,190,0.06);transform:translateY(-3px)}
+.tooth-item.selected, .tooth-item.selecionado{background:#dff7f8;outline:2px solid #17b7bd;box-shadow:0 4px 12px rgba(23,183,189,0.15)}
+.tooth-item:active{transform:scale(0.95)}
+.tooth-figure{width:auto;height:64px;display:block;margin:0 auto;transition:all .2s;filter:brightness(0) saturate(100%) invert(50%) sepia(10%) saturate(300%) hue-rotate(180deg);opacity:.7}
+.tooth-item.selected .tooth-figure, .tooth-item.selecionado .tooth-figure{filter:brightness(0) saturate(100%) invert(35%) sepia(85%) saturate(2000%) hue-rotate(210deg);opacity:1;transform:scale(1.06)}
 .tooth-item.observation .tooth-figure{filter:brightness(0) saturate(100%) invert(60%) sepia(60%) saturate(500%) hue-rotate(140deg);opacity:.9}
 .tooth-item.treatment .tooth-figure{filter:brightness(0) saturate(100%) invert(35%) sepia(85%) saturate(2000%) hue-rotate(210deg);opacity:.9}
 .tooth-item.follow-up .tooth-figure{filter:brightness(0) saturate(100%) invert(65%) sepia(90%) saturate(1000%) hue-rotate(10deg);opacity:.9}
@@ -224,6 +232,215 @@
 .record-legend .legend-urgent::before{background:#ef4444}
 .record-legend{grid-template-columns:repeat(6,auto)}
 
+/* Milestone 5: Odontograma e Exames styles */
+/* Color inline tooth SVG based on conditions */
+.tooth-item.cond-carie_mesial .fil0,
+.tooth-item.cond-carie_distal .fil0,
+.tooth-item.cond-carie_oclusal .fil0,
+.tooth-item.cond-carie_cervical .fil0 {
+    fill: #EF4444 !important;
+}
+.tooth-item.cond-lesao_periapical .fil0 {
+    fill: #DC2626 !important;
+}
+.tooth-item.cond-ausente .fil0 {
+    fill: #94A3B8 !important;
+}
+.tooth-item.cond-ausente .tooth-figure {
+    opacity: 0.15 !important;
+}
+.tooth-item.cond-incluso .fil0 {
+    fill: #EAB308 !important;
+}
+.tooth-item.cond-ectopico .fil0 {
+    fill: #F59E0B !important;
+}
+.tooth-item.cond-tartaro .fil0 {
+    fill: #10B981 !important;
+}
+.tooth-item.cond-restaurado .fil0 {
+    fill: #3B82F6 !important;
+}
+.tooth-item.cond-escurecido .fil0 {
+    fill: #4B5563 !important;
+}
+
+/* Strip filters if condition color is active */
+.tooth-item[class*="cond-"] .tooth-figure {
+    filter: none !important;
+    opacity: 1;
+}
+
+/* Conditions checklist styling in drawer */
+.conditions-checklist {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 10px;
+    background: #f8fafc;
+    border-radius: 12px;
+    border: 1px solid rgba(224,233,244,0.92);
+}
+.condition-checkbox-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--ink);
+    cursor: pointer;
+}
+.condition-checkbox-item input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+}
+.condition-color-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
+/* Sections for exams, plans and evolutions inside Drawer */
+.tooth-history-list {
+    display: grid;
+    gap: 10px;
+    max-height: 250px;
+    overflow-y: auto;
+}
+.tooth-history-item {
+    padding: 10px;
+    border-radius: 12px;
+    background: #f8fafc;
+    border: 1px solid rgba(224,233,244,0.92);
+    font-size: 0.8rem;
+    line-height: 1.4;
+}
+.tooth-history-item-header {
+    display: flex;
+    justify-content: space-between;
+    font-weight: 800;
+    color: var(--ink);
+    margin-bottom: 4px;
+}
+.tooth-history-item-body {
+    color: var(--muted);
+}
+.tooth-history-badge {
+    padding: 2px 6px;
+    border-radius: 99px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    text-transform: uppercase;
+}
+.tooth-history-badge.solicitado { background: rgba(59,130,246,0.1); color: #2563eb; }
+.tooth-history-badge.realizado { background: rgba(16,185,129,0.1); color: #10b981; }
+.tooth-history-badge.cancelado { background: rgba(239,68,68,0.1); color: #ef4444; }
+
+.quick-exam-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.74rem;
+    font-weight: 800;
+    color: var(--accent-dark);
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    margin-left: auto;
+}
+
+/* Exams Tab styles */
+.exams-tab-container {
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    gap: 18px;
+    align-items: start;
+}
+@media(max-width: 992px) {
+    .exams-tab-container {
+        grid-template-columns: 1fr;
+    }
+}
+.exams-list-grid {
+    display: grid;
+    gap: 12px;
+}
+.exam-card-item {
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    border-radius: 18px;
+    background: #fff;
+    border: 1px solid rgba(224,233,244,0.92);
+    box-shadow: 0 4px 6px rgba(0,0,0,0.01);
+}
+.exam-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 12px;
+}
+.exam-card-title {
+    font-size: 0.95rem;
+    font-weight: 800;
+    color: var(--ink);
+}
+.exam-card-tooth {
+    font-size: 0.75rem;
+    font-weight: 800;
+    color: var(--accent-dark);
+    background: rgba(24,184,190,0.1);
+    padding: 2px 8px;
+    border-radius: 12px;
+}
+.exam-card-dates {
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-bottom: 8px;
+}
+.exam-card-results {
+    font-size: 0.84rem;
+    color: var(--ink);
+    background: #f8fafc;
+    padding: 10px;
+    border-radius: 10px;
+    margin-bottom: 10px;
+}
+.exam-card-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+.exam-attachment-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: #f1f5f9;
+    font-size: 0.76rem;
+    color: var(--ink);
+    text-decoration: none;
+    font-weight: 700;
+    transition: background 0.15s;
+}
+.exam-attachment-link:hover {
+    background: #e2e8f0;
+}
+.exam-card-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+    border-top: 1px solid #f1f5f9;
+    padding-top: 10px;
+}
+
 /* Odontogram header */
 .odontogram-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
 
@@ -301,4 +518,562 @@
 /* Financial alert */
 .financial-alert{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;font-size:.78rem;font-weight:700}
 .financial-alert.warning{background:rgba(251,191,36,0.1);border:1px solid rgba(245,158,11,0.2);color:#b45309}
+
+/* ============================================
+   MILESTONE 6: Plano + Evolução Clínica Styles
+   ============================================ */
+
+/* Plano Summary Cards */
+.plano-summary-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.plano-summary-card{display:flex;align-items:center;gap:12px;padding:16px 18px;border-radius:18px;background:rgba(255,255,255,0.92);border:1px solid rgba(224,233,244,0.6);box-shadow:0 4px 12px rgba(0,0,0,0.03);transition:all .2s ease}
+.plano-summary-card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,0.06)}
+.plano-summary-card-icon{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font-size:1.2rem;flex-shrink:0}
+.plano-summary-card div:last-child strong{display:block;font-size:1.15rem;font-weight:800;letter-spacing:-.03em}
+.plano-summary-card div:last-child span{display:block;font-size:.76rem;color:var(--muted);margin-top:2px}
+
+/* Plano Progress Ring (SVG) */
+.plano-progress-ring{width:48px;height:48px}
+.plano-ring-bg{fill:none;stroke:#e8ecf3;stroke-width:3}
+.plano-ring-fill{fill:none;stroke-width:3;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%;transition:stroke-dasharray .6s ease}
+.plano-ring-text{fill:#6366f1;font-size:.65rem;font-weight:800;text-anchor:middle;dominant-baseline:central}
+
+/* Plano Session Progress */
+.plano-session-progress{display:flex;align-items:center;gap:8px;min-width:80px}
+.plano-session-bar{flex:1;height:6px;border-radius:99px;background:#e8ecf3;overflow:hidden;min-width:40px}
+.plano-session-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#6366f1,#8b5cf6);transition:width .5s cubic-bezier(.4,0,.2,1)}
+.plano-session-text{font-size:.72rem;font-weight:800;color:var(--muted);white-space:nowrap}
+
+/* Plano Table */
+.plano-table{width:100%;border-collapse:separate;border-spacing:0}
+.plano-table thead th{padding:10px 12px;font-size:.76rem;font-weight:800;color:var(--muted);text-align:left;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid rgba(224,233,244,0.6)}
+.plano-table tbody td{padding:12px;font-size:.86rem;border-bottom:1px solid rgba(240,244,250,0.8);vertical-align:middle}
+.plano-table tbody tr:hover{background:rgba(99,102,241,0.02)}
+.plano-table tbody tr:last-child td{border-bottom:0}
+
+/* Plano Evolve Button */
+.plano-evolve-btn{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:8px;border:1px solid rgba(99,102,241,0.2);background:linear-gradient(135deg,rgba(99,102,241,0.08),rgba(139,92,246,0.08));color:#6366f1;font-size:.72rem;font-weight:800;cursor:pointer;transition:all .2s ease;white-space:nowrap}
+.plano-evolve-btn:hover{background:linear-gradient(135deg,rgba(99,102,241,0.15),rgba(139,92,246,0.15));transform:translateY(-1px);box-shadow:0 4px 8px rgba(99,102,241,0.15)}
+
+/* Plano Sync Badge */
+.plano-sync-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;font-size:.66rem;font-weight:800;background:rgba(99,102,241,0.08);color:#6366f1;border:1px solid rgba(99,102,241,0.15);white-space:nowrap}
+
+/* Plano Action Buttons */
+.plano-action-btn{width:30px;height:30px;border-radius:8px;border:1px solid rgba(224,233,244,0.8);background:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all .15s ease;font-size:.78rem}
+.plano-action-btn:hover{transform:translateY(-1px);box-shadow:0 3px 6px rgba(0,0,0,0.06)}
+.plano-action-btn.accept{color:#059669;border-color:rgba(5,150,105,0.2);background:rgba(5,150,105,0.04)}
+.plano-action-btn.accept:hover{background:rgba(5,150,105,0.1)}
+.plano-action-btn.reject{color:#dc2626;border-color:rgba(220,38,38,0.2);background:rgba(220,38,38,0.04)}
+.plano-action-btn.reject:hover{background:rgba(220,38,38,0.1)}
+.plano-action-btn.complete{color:#6366f1;border-color:rgba(99,102,241,0.2);background:rgba(99,102,241,0.04)}
+.plano-action-btn.progress{color:#f59e0b;border-color:rgba(245,158,11,0.2);background:rgba(245,158,11,0.04)}
+
+/* Plano Filters */
+.plano-filter-btn{padding:5px 12px;border-radius:20px;border:1px solid rgba(224,233,244,0.8);background:#fff;font-size:.76rem;font-weight:700;color:var(--muted);cursor:pointer;transition:all .15s ease;white-space:nowrap}
+.plano-filter-btn:hover{border-color:var(--accent);color:var(--accent-dark)}
+.plano-filter-btn.active{background:linear-gradient(135deg,var(--accent),var(--accent-dark));color:#fff;border-color:transparent;box-shadow:0 4px 8px rgba(24,184,190,0.2)}
+
+/* Plano Summary */
+.plano-summary{display:flex;gap:20px;padding:14px 16px;margin-top:12px;border-radius:14px;background:rgba(247,250,255,0.92);border:1px solid rgba(224,233,244,0.6)}
+.plano-summary-item{display:flex;flex-direction:column;gap:2px}
+.plano-summary-item span{font-size:.75rem;color:var(--muted);font-weight:700}
+.plano-summary-item strong{font-size:1rem;font-weight:800;letter-spacing:-.02em}
+
+/* Plano Alert */
+.plano-alert{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:12px;font-size:.82rem;font-weight:700;background:rgba(251,191,36,0.08);color:#b45309;border:1px solid rgba(245,158,11,0.18)}
+
+/* Status Badges */
+.status-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:8px;font-size:.72rem;font-weight:800;white-space:nowrap}
+.status-badge.planejado{background:rgba(148,163,184,0.12);color:#64748b}
+.status-badge.aceito{background:rgba(16,185,129,0.1);color:#059669}
+.status-badge.em_andamento{background:rgba(245,158,11,0.1);color:#d97706}
+.status-badge.concluido{background:rgba(99,102,241,0.1);color:#6366f1}
+.status-badge.recusado{background:rgba(220,38,38,0.08);color:#dc2626}
+.status-badge.cancelado{background:rgba(148,163,184,0.08);color:#94a3b8}
+.status-badge.pendente{background:rgba(251,191,36,0.1);color:#b45309}
+.status-badge.pago{background:rgba(16,185,129,0.1);color:#059669}
+.status-badge.baixa{background:rgba(148,163,184,0.08);color:#64748b}
+.status-badge.media{background:rgba(245,158,11,0.1);color:#d97706}
+.status-badge.alta,.status-badge.urgente{background:rgba(220,38,38,0.08);color:#dc2626}
+
+/* ==========================================
+   EVOLUÇÃO CLÍNICA TIMELINE
+   ========================================== */
+
+/* Timeline Container */
+.evolucao-timeline{position:relative;display:grid;gap:0;padding-left:30px}
+.evolucao-timeline::before{content:'';position:absolute;left:14px;top:0;bottom:0;width:2px;background:linear-gradient(to bottom,var(--accent),rgba(99,102,241,0.3),rgba(148,163,184,0.15));border-radius:2px}
+
+/* Timeline Dot */
+.evolucao-dot{position:absolute;left:-30px;top:22px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:.65rem;z-index:2;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.08);transition:all .2s ease}
+.evolucao-dot.editable{background:linear-gradient(135deg,var(--accent),var(--accent-dark));color:#fff}
+.evolucao-dot.locked{background:#e2e8f0;color:#94a3b8}
+
+/* Evolução Card */
+.evolucao-card{position:relative;margin-bottom:20px;animation:evolFadeIn .4s ease-out both}
+@keyframes evolFadeIn{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:translateX(0)}}
+.evolucao-card:nth-child(1){animation-delay:.05s}.evolucao-card:nth-child(2){animation-delay:.1s}.evolucao-card:nth-child(3){animation-delay:.15s}.evolucao-card:nth-child(4){animation-delay:.2s}
+
+.evolucao-card-inner{border-radius:20px;background:rgba(255,255,255,0.92);border:1px solid rgba(224,233,244,0.6);box-shadow:0 6px 18px rgba(0,0,0,0.03);backdrop-filter:blur(12px);overflow:hidden;transition:all .25s ease}
+.evolucao-card:hover .evolucao-card-inner{box-shadow:0 10px 30px rgba(0,0,0,0.06);transform:translateY(-1px)}
+.evolucao-card.locked .evolucao-card-inner{opacity:.88;border-color:rgba(224,233,244,0.4)}
+.evolucao-card.editable .evolucao-card-inner{border-color:rgba(24,184,190,0.2)}
+
+/* Evolução Header */
+.evolucao-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid rgba(240,244,250,0.8);flex-wrap:wrap}
+.evolucao-header-left{display:flex;align-items:center;gap:10px;min-width:0}
+.evolucao-header-right{display:flex;align-items:center;gap:8px}
+.evolucao-avatar{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;font-size:.72rem;font-weight:800;flex-shrink:0}
+.evolucao-prof-name{display:block;font-size:.9rem;font-weight:800;letter-spacing:-.02em}
+.evolucao-meta{display:block;font-size:.76rem;color:var(--muted);margin-top:2px}
+
+/* Lock Badge */
+.evolucao-lock-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:20px;font-size:.7rem;font-weight:800;white-space:nowrap}
+.evolucao-lock-badge.is-locked{background:rgba(148,163,184,0.1);color:#94a3b8;border:1px solid rgba(148,163,184,0.15)}
+.evolucao-lock-badge.is-editable{background:rgba(16,185,129,0.08);color:#059669;border:1px solid rgba(16,185,129,0.15);animation:editPulse 2s infinite}
+@keyframes editPulse{0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}50%{box-shadow:0 0 0 4px rgba(16,185,129,0.1)}}
+
+/* Evolução Body */
+.evolucao-body{padding:16px 18px;display:grid;gap:12px}
+.evolucao-section{display:grid;gap:4px}
+.evolucao-section-label{display:flex;align-items:center;gap:6px;font-size:.76rem;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.evolucao-section-label i{font-size:.7rem;color:var(--accent)}
+.evolucao-section p{font-size:.86rem;line-height:1.55;color:var(--ink);margin:0}
+.evolucao-section.evolucao-alert{padding:10px 14px;border-radius:12px;background:rgba(220,38,38,0.04);border:1px solid rgba(220,38,38,0.1)}
+.evolucao-section.evolucao-alert .evolucao-section-label{color:#dc2626}
+
+/* Evolução Detail Chips */
+.evolucao-detail-chips{display:flex;gap:6px;flex-wrap:wrap}
+.evolucao-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:8px;font-size:.74rem;font-weight:700;background:rgba(247,250,255,0.92);border:1px solid rgba(224,233,244,0.6);color:var(--muted)}
+.evolucao-chip i{font-size:.66rem;color:var(--accent)}
+
+/* Evolução Procedures */
+.evolucao-procs{padding:0 18px 12px;border-top:1px solid rgba(240,244,250,0.8)}
+.evolucao-procs-list{display:grid;gap:6px;margin-top:8px}
+.evolucao-proc-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-radius:12px;background:rgba(16,185,129,0.03);border:1px solid rgba(16,185,129,0.08)}
+.evolucao-proc-info strong{display:block;font-size:.84rem;font-weight:700}
+.evolucao-proc-info span{display:block;font-size:.74rem;color:var(--muted);margin-top:2px}
+
+/* Evolução Attachments */
+.evolucao-attachments{padding:0 18px 16px;border-top:1px solid rgba(240,244,250,0.8)}
+.evolucao-attachments-grid{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.evolucao-attachment-item{width:72px;cursor:pointer;text-align:center;transition:transform .15s ease}
+.evolucao-attachment-item:hover{transform:scale(1.05)}
+.evolucao-attachment-item img{width:72px;height:54px;object-fit:cover;border-radius:10px;border:1px solid rgba(224,233,244,0.6)}
+.evolucao-attachment-icon{width:72px;height:54px;border-radius:10px;background:rgba(220,38,38,0.06);border:1px solid rgba(220,38,38,0.1);display:grid;place-items:center;font-size:1.2rem;color:#dc2626}
+.evolucao-attachment-item span{display:block;font-size:.64rem;color:var(--muted);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Evolução Edit Audit Notice */
+.evolucao-edit-audit-notice{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:12px;background:rgba(99,102,241,0.04);border:1px solid rgba(99,102,241,0.1);font-size:.78rem;font-weight:700;color:#6366f1}
+
+/* Responsive */
+@media(max-width:900px){
+    .plano-summary-cards{grid-template-columns:repeat(2,1fr)}
+    .evolucao-header{flex-direction:column;align-items:flex-start}
+}
+@media(max-width:640px){
+    .plano-summary-cards{grid-template-columns:1fr}
+    .evolucao-timeline{padding-left:20px}
+    .evolucao-dot{left:-20px;width:22px;height:22px;font-size:.55rem}
+}
+
+/* ============================
+   Odontograma Interativo (Estilo Imagem 2)
+   ============================ */
+
+.odontogram-shell {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: 0 4px 20px -2px rgba(0,0,0,0.03);
+}
+
+.odontogram-header-title {
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: #1e293b;
+    margin: 0;
+    letter-spacing: -0.02em;
+}
+
+.odontogram-subtitle {
+    font-size: 0.8rem;
+    color: #64748b;
+    margin-top: 2px;
+    font-weight: 500;
+}
+
+.odontogram-quadrantes {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.arcada {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+.quadrante {
+    background: #fafbfc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 14px;
+}
+
+.quadrante-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed #e2e8f0;
+}
+
+.quadrante-titulo {
+    font-size: 0.8rem;
+    font-weight: 800;
+    color: #0284c7;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.quadrante-nome {
+    font-size: 0.8rem;
+    color: #94a3b8;
+    font-weight: 600;
+}
+
+.lista-dentes {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 2px;
+}
+
+/* Container de cada Dente */
+.tooth-item {
+    width: 44px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    padding: 4px 2px;
+    border-radius: 10px;
+    border: 2px solid transparent;
+    transition: all 0.2s ease;
+    box-sizing: border-box;
+}
+
+.tooth-item:hover {
+    background: #f8fafc;
+}
+
+.tooth-item.selected,
+.tooth-item.selecionado {
+    border: 2px dashed #f59e0b !important;
+    background: rgba(245, 158, 11, 0.05) !important;
+    border-radius: 10px;
+}
+
+/* Pinos e Marcadores Superiores/Inferiores */
+.tooth-top-pin {
+    height: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    width: 100%;
+}
+
+.top-status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+.pin-line-wrapper {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+}
+
+.upper-arch .pin-line-wrapper {
+    top: 0;
+}
+
+.lower-arch .pin-line-wrapper {
+    bottom: 0;
+}
+
+.pin-dot-head {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #10b981;
+}
+
+.pin-vertical-stem {
+    width: 2px;
+    height: 18px;
+    background: #10b981;
+}
+
+/* Botão do Dente & Imagem Wrap */
+.tooth-button {
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    position: relative;
+}
+
+.tooth-image-wrap {
+    position: relative;
+    width: 42px;
+    height: 68px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.tooth-figure {
+    max-width: 38px;
+    max-height: 64px;
+    width: auto;
+    height: auto;
+    display: block;
+    position: relative;
+    z-index: 1;
+    opacity: 0.85;
+    transition: opacity 0.15s ease, filter 0.15s ease;
+}
+
+.tooth-figure path,
+.tooth-figure .fil0 {
+    fill: #64748b !important;
+    stroke: none !important;
+}
+
+.tooth-item:hover .tooth-figure {
+    opacity: 1;
+    filter: drop-shadow(0 2px 5px rgba(0,0,0,0.15));
+}
+
+/* 5-Surface Geometric Diagram Overlay (Desenha apenas a face preenchida/marcada) */
+.tooth-faces-svg {
+    position: absolute;
+    z-index: 6;
+    width: 20px;
+    height: 20px;
+    pointer-events: none;
+    opacity: 1;
+    filter: drop-shadow(0 1px 2px rgba(0,0,0,0.12));
+}
+
+.upper-arch .tooth-faces-svg {
+    bottom: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.lower-arch .tooth-faces-svg {
+    top: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.tooth-face-polygon {
+    stroke: transparent;
+    stroke-width: 1px;
+    fill: transparent;
+    transition: fill 0.15s ease, stroke 0.15s ease;
+}
+
+.tooth-face-polygon[data-filled="true"] {
+    stroke: rgba(0, 0, 0, 0.25);
+}
+
+/* Extraído Overlay X */
+.tooth-extraction-x {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 7;
+    pointer-events: none;
+    display: none;
+}
+
+.tooth-item.is-extracted .tooth-extraction-x,
+.tooth-button.extracted .tooth-extraction-x,
+.tooth-item.cond-extracao .tooth-extraction-x,
+.tooth-item.cond-ausente .tooth-extraction-x {
+    display: block;
+}
+
+/* Número do Dente */
+.tooth-number {
+    font-size: 12px;
+    font-weight: 800;
+    color: #1e293b;
+    margin-top: 4px;
+    line-height: 1;
+}
+
+/* Pontos de Status abaixo do Número */
+.tooth-status-dots {
+    display: flex;
+    gap: 3px;
+    align-items: center;
+    justify-content: center;
+    min-height: 8px;
+    margin-top: 3px;
+}
+
+.status-dot-item {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+/* Legenda */
+.record-legend {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid #e2e8f0;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.legend-items {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.legend-item-dot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #475569;
+}
+
+.legend-item-dot::before {
+    content: '';
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.legend-item-dot.obs::before { background: #14b8a6; }
+.legend-item-dot.treat::before { background: #3b82f6; }
+.legend-item-dot.progress::before { background: #8b5cf6; }
+.legend-item-dot.done::before { background: #10b981; }
+.legend-item-dot.followup::before { background: #f59e0b; }
+.legend-item-dot.urgent::before { background: #ef4444; }
+
+.legend-extracted-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: #fef2f2;
+    border: 1px solid #fca5a5;
+    color: #dc2626;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.legend-extracted-btn:hover {
+    background: #fee2e2;
+}
+
+.condicao-em-andamento,
+.condicao-andamento {
+    background: rgba(139, 92, 246, 0.35);
+    border: 2px solid #8b5cf6;
+}
+
+.condicao-acompanhamento,
+.condicao-followup {
+    background: rgba(245, 158, 11, 0.35);
+    border: 2px solid #f59e0b;
+}
+
+/* ============================
+   Painel – Seleção de Face
+   ============================ */
+
+.face-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.face-radio-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 20px;
+    border: 1.5px solid rgba(203, 213, 225, 0.8);
+    background: #f8fafc;
+    cursor: pointer;
+    font-size: .78rem;
+    font-weight: 600;
+    color: #475569;
+    transition: all 0.15s ease;
+    user-select: none;
+}
+
+.face-radio-label:hover {
+    border-color: var(--accent);
+    background: rgba(24, 184, 190, 0.05);
+    color: var(--accent-dark);
+}
+
+.face-radio-label input[type="radio"] {
+    display: none;
+}
+
+.face-radio-label:has(input:checked) {
+    border-color: var(--accent);
+    background: rgba(24, 184, 190, 0.12);
+    color: var(--accent-dark);
+    box-shadow: 0 0 0 2px rgba(24, 184, 190, 0.15);
+}
+
+.face-radio-icon {
+    font-size: .85rem;
+    line-height: 1;
+}
+
+.face-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,0.6);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    flex-shrink: 0;
+}
 </style>

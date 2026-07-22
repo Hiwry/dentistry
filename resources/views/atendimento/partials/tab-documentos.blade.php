@@ -33,7 +33,7 @@
                 <span class="status-badge {{ $doc->status }}">{{ ucfirst($doc->status) }}</span>
                 @if($doc->assinado_em)<span class="doc-signed-badge" title="Assinado em {{ $doc->assinado_em->format('d/m/Y H:i') }}"><i class="fas fa-signature"></i></span>@endif
                 <button type="button" class="ghost-icon-button" onclick="previewDocument({{ $doc->id }})" title="Visualizar"><i class="fas fa-eye"></i></button>
-                <button type="button" class="ghost-icon-button" onclick="printDocument({{ $doc->id }})" title="Imprimir"><i class="fas fa-print"></i></button>
+                <a href="{{ route('atendimento.documento.pdf', ['consulta' => $selectedConsulta->id, 'documento' => $doc->id]) }}" target="_blank" class="ghost-icon-button" title="Imprimir PDF"><i class="fas fa-file-pdf" style="color:#ef4444"></i></a>
             </div>
         </div>
         @endforeach
@@ -53,7 +53,10 @@
                     <span>{{ \App\Models\DocumentoClinico::TIPOS[$doc->tipo] ?? $doc->tipo }} • {{ $doc->created_at->format('d/m/Y H:i') }}</span>
                 </div>
             </div>
-            <span class="status-badge {{ $doc->status }}">{{ ucfirst($doc->status) }}</span>
+            <div style="display:flex;align-items:center;gap:6px">
+                <span class="status-badge {{ $doc->status }}">{{ ucfirst($doc->status) }}</span>
+                <a href="{{ route('atendimento.documento.pdf', ['consulta' => $doc->consulta_id ?? $selectedConsulta->id, 'documento' => $doc->id]) }}" target="_blank" class="ghost-icon-button" title="Imprimir PDF"><i class="fas fa-file-pdf" style="color:#ef4444"></i></a>
+            </div>
         </div>
         @endforeach
     </div>
@@ -70,18 +73,22 @@
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
             <h3 id="docPreviewTitle">Documento</h3>
             <div style="display:flex;gap:8px">
-                <button type="button" class="care-button is-small is-secondary" onclick="printCurrentPreview()"><i class="fas fa-print"></i> Imprimir</button>
+                <a id="docPreviewPdfLink" href="#" target="_blank" class="care-button is-small is-secondary"><i class="fas fa-print"></i> Imprimir/PDF</a>
                 <button type="button" class="ghost-icon-button" onclick="closeModal('docPreviewModal')"><i class="fas fa-times"></i></button>
             </div>
         </div>
         <div class="doc-preview-content" id="docPreviewContent">
-            <div class="empty-state"><strong>Carregando...</strong></div>
+            <div id="docPreviewView" style="white-space: pre-wrap; font-family: monospace; font-size: 0.95rem; padding: 15px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; min-height: 220px; color: #1e293b;"></div>
+            <div id="docPreviewEdit" style="display:none">
+                <textarea id="docPreviewTextarea" class="care-textarea" rows="12" style="font-family: monospace; font-size: 0.95rem; width:100%; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1;"></textarea>
+            </div>
         </div>
-        @if(!$readOnly)
-        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;padding-top:14px;border-top:1px solid rgba(223,233,244,0.92)">
-            <button type="button" class="care-button is-small is-secondary" onclick="openSignatureForDoc()"><i class="fas fa-signature"></i> Assinar</button>
-            <button type="button" class="care-button is-small is-primary" onclick="emitDocument()"><i class="fas fa-paper-plane"></i> Emitir</button>
+        <div id="docPreviewFooter" style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;padding-top:14px;border-top:1px solid rgba(223,233,244,0.92)">
+            <button type="button" id="docBtnSave" class="care-button is-small is-secondary" onclick="saveDocumentChanges()" style="display:none"><i class="fas fa-save"></i> Salvar Alterações</button>
+            @if(!$readOnly)
+            <button type="button" id="docBtnSign" class="care-button is-small is-secondary" onclick="openSignatureForDoc()"><i class="fas fa-signature"></i> Assinar</button>
+            <button type="button" id="docBtnEmit" class="care-button is-small is-primary" onclick="emitDocument()"><i class="fas fa-paper-plane"></i> Emitir</button>
+            @endif
         </div>
-        @endif
     </div>
 </div>

@@ -58,7 +58,17 @@
 @endphp
 
 @push('styles')
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 <style>
+    .timeline-track {
+        cursor: pointer;
+    }
+    .week-column, .month-day-cell {
+        cursor: pointer;
+    }
+    .week-column:hover {
+        background: rgba(22, 53, 102, 0.02);
+    }
     .agenda-page {
         display: grid;
         gap: 20px;
@@ -2053,7 +2063,7 @@
 
                     <div class="form-group">
                         <label>Data e Hora</label>
-                        <input type="datetime-local" name="data_hora" required value="{{ $selectedDate->format('Y-m-d') }}T09:00">
+                        <input type="datetime-local" name="data_hora" id="newAppointmentDateTime" required value="{{ $selectedDate->format('Y-m-d') }}T09:00">
                     </div>
 
                     <div class="form-group">
@@ -2118,6 +2128,8 @@
 </div>
 
 @push('scripts')
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/pt.js"></script>
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         const openModal = (id) => {
@@ -2126,6 +2138,25 @@
         const closeModal = (id) => {
             document.getElementById(id)?.classList.remove('is-active');
         };
+
+        // Inicializar Flatpickr nos inputs de data
+        const newAppointmentPicker = flatpickr('#newAppointmentDateTime', {
+            enableTime: true,
+            dateFormat: "Y-m-d\\TH:i",
+            altInput: true,
+            altFormat: "d/m/Y H:i",
+            locale: "pt",
+            time_24hr: true
+        });
+
+        const reschedulePicker = flatpickr('#rescheduleDateTime', {
+            enableTime: true,
+            dateFormat: "Y-m-d\\TH:i",
+            altInput: true,
+            altFormat: "d/m/Y H:i",
+            locale: "pt",
+            time_24hr: true
+        });
 
         document.getElementById('openNewAppointmentModal')?.addEventListener('click', () => openModal('newAppointmentModal'));
 
@@ -2179,7 +2210,7 @@
                 pResults.classList.add('is-active');
 
                 try {
-                    const response = await fetch(`/pacientes/search?q=${encodeURIComponent(query)}`);
+                    const response = await fetch(`{{ route('pacientes.search') }}?q=${encodeURIComponent(query)}`);
                     const data = await response.json();
 
                     if (data.length === 0) {
@@ -2219,11 +2250,77 @@
         // Reschedule Modal
         window.openRescheduleModal = (id, currentDateTime) => {
             const form = document.getElementById('rescheduleForm');
-            const input = document.getElementById('rescheduleDateTime');
-            form.action = `/agenda/${id}`;
-            input.value = currentDateTime;
+            form.action = `{{ url('/agenda') }}/${id}`;
+            if (reschedulePicker) {
+                reschedulePicker.setDate(currentDateTime);
+            }
             openModal('rescheduleModal');
         };
+
+        // Click to schedule handlers
+        const timelineTrack = document.querySelector('.timeline-track');
+        if (timelineTrack) {
+            timelineTrack.addEventListener('click', function(e) {
+                if (e.target.closest('.appointment-card') || e.target.closest('.timeline-now')) {
+                    return;
+                }
+
+                const rect = timelineTrack.getBoundingClientRect();
+                const clickY = e.clientY - rect.top;
+                const minuteHeight = {{ $minuteHeight }};
+                const calendarStartHour = {{ $calendarStartHour }};
+
+                const totalMinutesFromStart = Math.round(clickY / minuteHeight);
+                const roundedMinutes = Math.round(totalMinutesFromStart / 15) * 15;
+
+                const totalMinutes = roundedMinutes + (calendarStartHour * 60);
+                const hour = Math.floor(totalMinutes / 60);
+                const minute = totalMinutes % 60;
+
+                if (hour >= calendarStartHour && hour < {{ $calendarEndHour }}) {
+                    const formattedHour = String(hour).padStart(2, '0');
+                    const formattedMinute = String(minute).padStart(2, '0');
+                    const selectedDateStr = '{{ $selectedDate->format("Y-m-d") }}';
+
+                    if (newAppointmentPicker) {
+                        newAppointmentPicker.setDate(`${selectedDateStr}T${formattedHour}:${formattedMinute}`);
+                    }
+                    openModal('newAppointmentModal');
+                }
+            });
+        }
+
+        // Click week column to schedule
+        document.querySelectorAll('.week-column').forEach(column => {
+            column.addEventListener('click', function(e) {
+                if (e.target.closest('.week-appointment') || e.target.closest('.week-day-header')) {
+                    return;
+                }
+                const dateStr = this.dataset.date;
+                if (dateStr) {
+                    if (newAppointmentPicker) {
+                        newAppointmentPicker.setDate(`${dateStr}T09:00`);
+                    }
+                    openModal('newAppointmentModal');
+                }
+            });
+        });
+
+        // Click month day cell to schedule
+        document.querySelectorAll('.month-day-cell').forEach(cell => {
+            cell.addEventListener('click', function(e) {
+                if (e.target.closest('.month-appointment') || e.target.closest('.more-indicator') || e.target.closest('.month-day-number')) {
+                    return;
+                }
+                const dateStr = this.dataset.date;
+                if (dateStr) {
+                    if (newAppointmentPicker) {
+                        newAppointmentPicker.setDate(`${dateStr}T09:00`);
+                    }
+                    openModal('newAppointmentModal');
+                }
+            });
+        });
 
         document.querySelectorAll('.modal-overlay').forEach(overlay => {
             overlay.addEventListener('click', (e) => {

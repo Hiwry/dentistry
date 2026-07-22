@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AnexoClinico;
 use App\Models\AtendimentoRegistro;
 use App\Models\Consulta;
+use App\Models\ConfiguracaoProcedimento;
 use App\Models\DocumentoClinico;
 use App\Models\PlanoTratamentoItem;
 use App\Models\ProcedimentoRealizado;
@@ -15,6 +16,13 @@ use App\Models\Periodontograma;
 use App\Models\TemplateClinico;
 use App\Models\AuditLog;
 use App\Models\OdontogramaSnapshot;
+use App\Models\ConfiguracaoCondicao;
+use App\Models\ConfiguracaoExame;
+use App\Models\Exame;
+use App\Models\ExameAnexo;
+use App\Models\Odontograma;
+use App\Models\OdontogramaCondicao;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -70,6 +78,32 @@ class AtendimentoController extends Controller
         $registro = $selectedConsulta?->atendimentoRegistro;
         $patient = $selectedConsulta?->paciente;
 
+        $odontogramMap = [];
+        if ($registro && !empty($registro->odontograma)) {
+            $odontogramMap = $this->normalizeOdontogram($registro->odontograma);
+        } elseif ($patient) {
+            $dbOdontogram = Odontograma::where('paciente_id', $patient->id)->with('condicoes')->get();
+            foreach ($dbOdontogram as $od) {
+                // Build per-condition array with face data from pivot
+                $condicoesComFace = $od->condicoes->map(fn($c) => [
+                    'id'     => $c->id,
+                    'codigo' => $c->codigo,
+                    'cor'    => $c->cor_legenda,
+                    'face'   => $c->pivot->face ?? null,
+                ])->values()->all();
+
+                $odontogramMap[(string)$od->dente_numero] = [
+                    'tone'              => null,
+                    'observacao'        => $od->observacoes,
+                    'condicoes_ids'     => $od->condicoes->pluck('id')->all(),
+                    'condicoes_codigos' => $od->condicoes->pluck('codigo')->all(),
+                    'condicoes'         => $condicoesComFace,
+                    // 'face' holds the last saved face for quick pre-select
+                    'face'              => collect($condicoesComFace)->last()['face'] ?? null,
+                ];
+            }
+        }
+
         $viewData = [
             'selectedConsulta' => $selectedConsulta,
             'registro' => $registro,
@@ -84,7 +118,7 @@ class AtendimentoController extends Controller
             'financialSummary' => $patient ? $this->buildFinancialSummary($patient, $selectedConsulta) : null,
             'assessmentOptions' => $this->assessmentOptions(),
             'planItems' => $this->normalizePlan($registro?->plano_dia),
-            'odontogramMap' => $this->normalizeOdontogram($registro?->odontograma),
+            'odontogramMap' => $odontogramMap,
             'readOnly' => $registro?->status === 'finalizado',
             'anamnese' => $patient?->anamnese,
             'planoTratamento' => $patient ? PlanoTratamentoItem::where('tenant_id', $tenantId)->where('paciente_id', $patient->id)->orderByDesc('created_at')->get() : collect(),
@@ -100,6 +134,20 @@ class AtendimentoController extends Controller
             'periodontograma' => $selectedConsulta ? Periodontograma::where('consulta_id', $selectedConsulta->id)->first() : null,
             'historicoPeriodontograma' => $patient ? Periodontograma::where('paciente_id', $patient->id)->latest()->limit(5)->get() : collect(),
             'produtosEstoque' => EstoqueProduto::doTenant($tenantId)->where('ativo', true)->orderBy('nome')->get(),
+            'condicoesDisponiveis' => ConfiguracaoCondicao::doTenant($tenantId)->orderBy('nome')->get(),
+            'exames' => $selectedConsulta ? Exame::where('tenant_id', $tenantId)->where('paciente_id', $patient->id)->with(['tipoExame', 'anexos'])->orderByDesc('data_solicitacao')->get() : collect(),
+            'configuracoesExames' => ConfiguracaoExame::doTenant($tenantId)->orderBy('nome')->get(),
+            'evolucoesPaciente' => $patient ? AtendimentoRegistro::where('tenant_id', $tenantId)
+                ->where('paciente_id', $patient->id)
+                ->where('status', 'finalizado')
+                ->with(['consulta.profissional', 'consulta.tipoConsulta', 'profissional'])
+                ->orderByDesc('finalizado_em')
+                ->get() : collect(),
+            'configuracoesProcedimentos' => ConfiguracaoProcedimento::doTenant($tenantId)->orderBy('nome')->get(),
+            'profissionais' => User::where('tenant_id', $tenantId)->orderBy('name')->get(),
+            'configuracoesDoencas' => \App\Models\ConfiguracaoDoenca::doTenant($tenantId)->orderBy('nome')->get(),
+            'configuracoesMedicamentos' => \App\Models\ConfiguracaoMedicamento::doTenant($tenantId)->with('doencasRelacionadas')->orderBy('nome')->get(),
+            'medicamentosPaciente' => $patient ? $patient->medicamentosPaciente()->with('doencaRelacionada')->get() : collect(),
         ];
 
         $alerts = $viewData['alerts'];
@@ -176,6 +224,61 @@ class AtendimentoController extends Controller
 
         AtendimentoRegistro::updateOrCreate(['consulta_id' => $consulta->id], $payload);
 
+        // Sync tooth conditions and observations to database tables (with face support)
+        $odontogramaJsonData = $payload['odontograma'] ?? [];
+        $existingOdontogramTeeth = Odontograma::where('paciente_id', $consulta->paciente_id)->pluck('dente_numero')->toArray();
+
+        foreach ($odontogramaJsonData as $toothNum => $data) {
+            $odRecord = Odontograma::updateOrCreate(
+                [
+                    'tenant_id'   => $tenantId,
+                    'paciente_id' => $consulta->paciente_id,
+                    'dente_numero' => (int)$toothNum,
+                ],
+                [
+                    'observacoes' => $data['observacao'] ?? null,
+                ]
+            );
+
+            // New format: 'condicoes' is an array of {id, codigo, face}
+            // Old format fallback: 'condicoes_ids' is a plain array of IDs
+            if (!empty($data['condicoes']) && is_array($data['condicoes'])) {
+                // Build pivot data: [condicao_id => ['face' => value]]
+                $syncData = [];
+                $face = $data['face'] ?? null; // single face for this tooth
+                foreach ($data['condicoes'] as $cond) {
+                    $condId = is_array($cond) ? ($cond['id'] ?? null) : (int)$cond;
+                    if ($condId) {
+                        $syncData[(int)$condId] = ['face' => $face];
+                    }
+                }
+                $odRecord->condicoes()->sync($syncData);
+            } elseif (!empty($data['condicoes_ids'])) {
+                // Legacy format — sync with single face
+                $face = $data['face'] ?? null;
+                $syncData = [];
+                foreach ($data['condicoes_ids'] as $condId) {
+                    $syncData[(int)$condId] = ['face' => $face];
+                }
+                $odRecord->condicoes()->sync($syncData);
+            } else {
+                $odRecord->condicoes()->sync([]);
+            }
+        }
+
+        // Delete teeth from DB that are no longer in the payload
+        $payloadTeeth = array_keys($odontogramaJsonData);
+        $teethToDelete = array_diff($existingOdontogramTeeth, $payloadTeeth);
+        if (!empty($teethToDelete)) {
+            $recordsToDelete = Odontograma::where('paciente_id', $consulta->paciente_id)
+                ->whereIn('dente_numero', $teethToDelete)
+                ->get();
+            foreach ($recordsToDelete as $rDelete) {
+                $rDelete->condicoes()->detach();
+                $rDelete->delete();
+            }
+        }
+
         // Save Periodontograma
         if ($request->filled('periodontograma_json')) {
             Periodontograma::updateOrCreate(
@@ -246,7 +349,31 @@ class AtendimentoController extends Controller
                 $consulta->update(['status' => 'realizada']);
             }
 
-            // 3. Registrar Timeline/Auditoria de Finalização
+            // 3. Auto-sync procedures linked to plan items
+            $procedimentos = ProcedimentoRealizado::where('tenant_id', $tenantId)
+                ->where('consulta_id', $consulta->id)
+                ->whereNotNull('plano_item_id')
+                ->get();
+
+            foreach ($procedimentos as $proc) {
+                $item = PlanoTratamentoItem::where('tenant_id', $tenantId)->find($proc->plano_item_id);
+                if ($item && !$item->isCompleted() && in_array($item->status, ['aceito', 'planejado', 'em_andamento'])) {
+                    // Only sync if not already counted (check by counting all procs for this item)
+                    $totalRealized = ProcedimentoRealizado::where('tenant_id', $tenantId)
+                        ->where('plano_item_id', $item->id)
+                        ->count();
+                    if ($totalRealized !== $item->sessoes_realizadas) {
+                        $item->update(['sessoes_realizadas' => $totalRealized]);
+                        if ($item->isCompleted()) {
+                            $item->update(['status' => 'concluido', 'concluido_em' => now()]);
+                        } elseif ($item->status === 'aceito' || $item->status === 'planejado') {
+                            $item->update(['status' => 'em_andamento']);
+                        }
+                    }
+                }
+            }
+
+            // 4. Registrar Timeline/Auditoria de Finalização
             AuditLog::registrar('finalizacao', 'AtendimentoRegistro', $registro?->id ?: AtendimentoRegistro::where('consulta_id', $consulta->id)->first()?->id, [
                 'paciente_id' => $consulta->paciente_id,
                 'detalhes' => 'Atendimento finalizado e prontuário assinado digitalmente.'
@@ -575,19 +702,45 @@ class AtendimentoController extends Controller
         $d = json_decode($payload, true);
         if (!is_array($d)) throw ValidationException::withMessages(['odontograma_json'=>'Odontograma inválido.']);
         $allowed = ['observation','treatment','in-progress','done','follow-up','urgent'];
+        $allowedFaces = ['mesial','distal','oclusal','cervical','vestibular','lingual','palatina','incisal','geral'];
         $items = [];
         $validTeeth = $this->getAllTeeth();
         foreach ($d as $tooth => $data) {
             $tooth = (int)$tooth;
             if (!in_array($tooth, $validTeeth, true)) continue;
             $tone = is_array($data) ? ($data['tone'] ?? null) : $data;
-            if (!in_array($tone, $allowed, true) && empty($data['condicao'])) continue;
+            $hasCondicoes = !empty($data['condicoes_ids']) || !empty($data['condicoes']);
+            if (!in_array($tone, $allowed, true) && empty($data['condicao']) && !$hasCondicoes && empty($data['observacao'])) continue;
             $entry = ['tone' => in_array($tone, $allowed, true) ? $tone : null];
             if (is_array($data)) {
                 foreach (['condicao','observacao','proc_planejado','proc_realizado'] as $f) {
                     if (!empty($data[$f])) $entry[$f] = (string)$data[$f];
                 }
                 if (!empty($data['acompanhamento'])) $entry['acompanhamento'] = true;
+                // Preserve face field
+                if (isset($data['face']) && in_array($data['face'], $allowedFaces, true)) {
+                    $entry['face'] = $data['face'];
+                }
+                // New format: condicoes array with face info
+                if (!empty($data['condicoes']) && is_array($data['condicoes'])) {
+                    $entry['condicoes'] = array_values(array_filter(array_map(function($c) {
+                        if (!is_array($c) || empty($c['id'])) return null;
+                        return [
+                            'id'     => (int)$c['id'],
+                            'codigo' => (string)($c['codigo'] ?? ''),
+                            'cor'    => (string)($c['cor'] ?? ''),
+                            'face'   => $c['face'] ?? null,
+                        ];
+                    }, $data['condicoes'])));
+                    // Keep backward-compat fields
+                    $entry['condicoes_ids']     = array_column($entry['condicoes'], 'id');
+                    $entry['condicoes_codigos'] = array_column($entry['condicoes'], 'codigo');
+                } elseif (!empty($data['condicoes_ids'])) {
+                    // Legacy format
+                    $entry['condicoes_ids']     = array_map('intval', $data['condicoes_ids']);
+                    $entry['condicoes_codigos'] = !empty($data['condicoes_codigos'])
+                        ? array_map('strval', $data['condicoes_codigos']) : [];
+                }
             }
             $items[(string)$tooth] = $entry;
         }
@@ -597,6 +750,7 @@ class AtendimentoController extends Controller
     private function normalizeOdontogram(?array $items): array
     {
         $allowed = ['observation','treatment','in-progress','done','follow-up','urgent'];
+        $allowedFaces = ['mesial','distal','oclusal','cervical','vestibular','lingual','palatina','incisal','geral'];
         $n = [];
         $validTeeth = $this->getAllTeeth();
         foreach ($items ?? [] as $tooth => $data) {
@@ -608,6 +762,18 @@ class AtendimentoController extends Controller
                     if (!empty($data[$f])) $entry[$f] = (string)$data[$f];
                 }
                 if (!empty($data['acompanhamento'])) $entry['acompanhamento'] = true;
+                if (isset($data['face']) && in_array($data['face'], $allowedFaces, true)) {
+                    $entry['face'] = $data['face'];
+                }
+                if (!empty($data['condicoes']) && is_array($data['condicoes'])) {
+                    $entry['condicoes']         = $data['condicoes'];
+                    $entry['condicoes_ids']      = array_column($data['condicoes'], 'id');
+                    $entry['condicoes_codigos']  = array_column($data['condicoes'], 'codigo');
+                } elseif (!empty($data['condicoes_ids'])) {
+                    $entry['condicoes_ids']      = array_map('intval', $data['condicoes_ids']);
+                    $entry['condicoes_codigos']  = !empty($data['condicoes_codigos'])
+                        ? array_map('strval', $data['condicoes_codigos']) : [];
+                }
             }
             if ($entry['tone'] || count($entry) > 1) $n[(string)$tooth] = $entry;
         }
@@ -620,4 +786,278 @@ class AtendimentoController extends Controller
     }
 
     private function money(float $value): string { return 'R$ '.number_format($value, 2, ',', '.'); }
+
+    public function denteDetalhes(int $pacienteId, int $denteNumero)
+    {
+        $tenantId = Auth::user()->tenant_id;
+
+        // 1. Exames solicitados/realizados para este dente
+        $exames = Exame::where('tenant_id', $tenantId)
+            ->where('paciente_id', $pacienteId)
+            ->where('dente_numero', $denteNumero)
+            ->with(['tipoExame', 'anexos'])
+            ->latest('data_solicitacao')
+            ->get()
+            ->map(fn($e) => [
+                'id' => $e->id,
+                'nome' => $e->tipoExame?->nome,
+                'data_solicitacao' => $e->data_solicitacao->format('d/m/Y'),
+                'data_realizacao' => $e->data_realizacao?->format('d/m/Y'),
+                'status' => $e->status,
+                'resultado' => $e->resultado,
+                'anexos' => $e->anexos->map(fn($a) => [
+                    'id' => $a->id,
+                    'file_name' => $a->file_name,
+                    'url' => asset('storage/' . $a->file_path),
+                ])
+            ]);
+
+        // 2. Itens de plano de tratamento associados a este dente
+        $planoItens = PlanoTratamentoItem::where('tenant_id', $tenantId)
+            ->where('paciente_id', $pacienteId)
+            ->where(function($query) use ($denteNumero) {
+                $query->where('dente_regiao', (string)$denteNumero)
+                      ->orWhere('dente_regiao', 'like', '%' . $denteNumero . '%');
+            })
+            ->latest('created_at')
+            ->get()
+            ->map(fn($p) => [
+                'id' => $p->id,
+                'procedimento' => $p->procedimento,
+                'valor_estimado' => 'R$ ' . number_format($p->valor_estimado, 2, ',', '.'),
+                'status' => $p->status,
+                'prioridade' => $p->prioridade,
+            ]);
+
+        // 3. Histórico de evoluções
+        $evolucoes = AtendimentoRegistro::where('tenant_id', $tenantId)
+            ->where('paciente_id', $pacienteId)
+            ->where('status', 'finalizado')
+            ->with(['consulta.profissional'])
+            ->latest('finalizado_em')
+            ->get()
+            ->filter(function($reg) use ($denteNumero) {
+                if (empty($reg->odontograma)) return false;
+                return isset($reg->odontograma[(string)$denteNumero]);
+            })
+            ->map(fn($reg) => [
+                'data' => $reg->finalizado_em?->format('d/m/Y H:i'),
+                'profissional' => $reg->profissional?->name ?? $reg->consulta?->profissional?->name ?? 'Dentista',
+                'condicao' => $reg->odontograma[(string)$denteNumero]['condicao'] ?? null,
+                'condicoes_codigos' => $reg->odontograma[(string)$denteNumero]['condicoes_codigos'] ?? [],
+                'observacao' => $reg->odontograma[(string)$denteNumero]['observacao'] ?? null,
+                'proc_planejado' => $reg->odontograma[(string)$denteNumero]['proc_planejado'] ?? null,
+                'proc_realizado' => $reg->odontograma[(string)$denteNumero]['proc_realizado'] ?? null,
+            ])
+            ->values();
+
+        // 4. Condições atuais salvas no banco
+        $odontogramaDb = Odontograma::where('paciente_id', $pacienteId)
+            ->where('dente_numero', $denteNumero)
+            ->with('condicoes')
+            ->first();
+
+        $condicoesSalvas = $odontogramaDb ? [
+            'observacoes' => $odontogramaDb->observacoes,
+            'ids' => $odontogramaDb->condicoes->pluck('id')->all(),
+            'codigos' => $odontogramaDb->condicoes->pluck('codigo')->all(),
+        ] : [
+            'observacoes' => null,
+            'ids' => [],
+            'codigos' => [],
+        ];
+
+        return response()->json([
+            'success' => true,
+            'exames' => $exames,
+            'plano' => $planoItens,
+            'evolucoes' => $evolucoes,
+            'condicoes_salvas' => $condicoesSalvas,
+        ]);
+    }
+
+    public function storeExame(Request $request, Consulta $consulta)
+    {
+        $tenantId = Auth::user()->tenant_id;
+        abort_unless($consulta->tenant_id === $tenantId, 404);
+
+        $request->validate([
+            'exame_tipo_id' => 'required|exists:configuracoes_exames,id',
+            'dente_numero' => 'nullable|integer',
+            'data_solicitacao' => 'required|date',
+            'data_realizacao' => 'nullable|date',
+            'resultado' => 'nullable|string|max:5000',
+            'status' => 'required|in:solicitado,realizado,cancelado',
+            'arquivos.*' => 'nullable|file|max:15360|mimes:jpg,jpeg,png,webp,pdf,dicom',
+        ]);
+
+        $exame = Exame::create([
+            'tenant_id' => $tenantId,
+            'paciente_id' => $consulta->paciente_id,
+            'exame_tipo_id' => $request->input('exame_tipo_id'),
+            'dente_numero' => $request->input('dente_numero'),
+            'data_solicitacao' => $request->input('data_solicitacao'),
+            'data_realizacao' => $request->input('data_realizacao'),
+            'resultado' => $request->input('resultado'),
+            'status' => $request->input('status'),
+        ]);
+
+        if ($request->hasFile('arquivos')) {
+            foreach ($request->file('arquivos') as $file) {
+                if ($file) {
+                    $path = $file->store("exames/{$consulta->paciente_id}", 'public');
+                    ExameAnexo::create([
+                        'tenant_id' => $tenantId,
+                        'exame_id' => $exame->id,
+                        'file_path' => $path,
+                        'file_name' => $file->getClientOriginalName(),
+                    ]);
+                }
+            }
+        }
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'exame' => $exame->load(['tipoExame', 'anexos'])
+            ]);
+        }
+
+        return back()->with('success', 'Exame registrado com sucesso.');
+    }
+
+    public function updateExame(Request $request, Consulta $consulta, Exame $exame)
+    {
+        $tenantId = Auth::user()->tenant_id;
+        abort_unless($consulta->tenant_id === $tenantId && $exame->tenant_id === $tenantId, 404);
+
+        $request->validate([
+            'dente_numero' => 'nullable|integer',
+            'data_solicitacao' => 'required|date',
+            'data_realizacao' => 'nullable|date',
+            'resultado' => 'nullable|string|max:5000',
+            'status' => 'required|in:solicitado,realizado,cancelado',
+            'arquivos.*' => 'nullable|file|max:15360|mimes:jpg,jpeg,png,webp,pdf,dicom',
+        ]);
+
+        $exame->update([
+            'dente_numero' => $request->input('dente_numero'),
+            'data_solicitacao' => $request->input('data_solicitacao'),
+            'data_realizacao' => $request->input('data_realizacao'),
+            'resultado' => $request->input('resultado'),
+            'status' => $request->input('status'),
+        ]);
+
+        if ($request->hasFile('arquivos')) {
+            foreach ($request->file('arquivos') as $file) {
+                if ($file) {
+                    $path = $file->store("exames/{$consulta->paciente_id}", 'public');
+                    ExameAnexo::create([
+                        'tenant_id' => $tenantId,
+                        'exame_id' => $exame->id,
+                        'file_path' => $path,
+                        'file_name' => $file->getClientOriginalName(),
+                    ]);
+                }
+            }
+        }
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'exame' => $exame->load(['tipoExame', 'anexos'])
+            ]);
+        }
+
+        return back()->with('success', 'Exame atualizado com sucesso.');
+    }
+
+    public function destroyExame(Request $request, Consulta $consulta, Exame $exame)
+    {
+        $tenantId = Auth::user()->tenant_id;
+        abort_unless($consulta->tenant_id === $tenantId && $exame->tenant_id === $tenantId, 404);
+
+        $exame->delete();
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['success' => true]);
+        }
+
+        return back()->with('success', 'Exame removido com sucesso.');
+    }
+
+    public function doencaDetalhes(Request $request, \App\Models\ConfiguracaoDoenca $doenca)
+    {
+        $tenantId = Auth::user()->tenant_id;
+        abort_unless($doenca->tenant_id === $tenantId, 403);
+        
+        $doenca->load('medicamentosSugeridos');
+        
+        return response()->json([
+            'id' => $doenca->id,
+            'nome' => $doenca->nome,
+            'descricao' => $doenca->descricao,
+            'cuidados_odontologicos' => $doenca->cuidados_odontologicos,
+            'contraindicacoes' => $doenca->contraindicacoes,
+            'alerta_clinico_grau' => $doenca->alerta_clinico_grau,
+            'medicamentos_sugeridos' => $doenca->medicamentosSugeridos->map(fn($m) => [
+                'id' => $m->id,
+                'nome' => $m->nome,
+                'principio_ativo' => $m->principio_ativo,
+            ])
+        ]);
+    }
+
+    public function adicionarMedicamentoPaciente(Request $request)
+    {
+        $tenantId = Auth::user()->tenant_id;
+        
+        $validated = $request->validate([
+            'paciente_id' => 'required|exists:pacientes,id',
+            'medicamento_id' => 'nullable|exists:configuracoes_medicamentos,id',
+            'nome_medicamento' => 'required|string|max:255',
+            'dosagem' => 'required|string|max:100',
+            'frequencia' => 'required|string|max:100',
+            'indicacao' => 'nullable|string|max:255',
+            'doenca_relacionada_id' => 'nullable|exists:configuracoes_doencas,id',
+            'observacoes' => 'nullable|string',
+        ]);
+        
+        if ($validated['medicamento_id']) {
+            $med = \App\Models\ConfiguracaoMedicamento::find($validated['medicamento_id']);
+            if ($med) {
+                $validated['nome_medicamento'] = $med->nome;
+            }
+        }
+        
+        $validated['tenant_id'] = $tenantId;
+        
+        $registro = \App\Models\MedicamentoPaciente::create($validated);
+        
+        return response()->json([
+            'success' => true,
+            'medicamento' => [
+                'id' => $registro->id,
+                'nome_medicamento' => $registro->nome_medicamento,
+                'dosagem' => $registro->dosagem,
+                'frequencia' => $registro->frequencia,
+                'indicacao' => $registro->indicacao ?: '—',
+                'doenca_relacionada' => $registro->doencaRelacionada?->nome ?: '—',
+                'observacoes' => $registro->observacoes ?: '—',
+            ]
+        ]);
+    }
+
+    public function removerMedicamentoPaciente(\App\Models\MedicamentoPaciente $medicamento)
+    {
+        $tenantId = Auth::user()->tenant_id;
+        abort_unless($medicamento->tenant_id === $tenantId, 403);
+        
+        $medicamento->delete();
+        
+        return response()->json([
+            'success' => true,
+            'message' => 'Medicamento removido com sucesso.'
+        ]);
+    }
 }

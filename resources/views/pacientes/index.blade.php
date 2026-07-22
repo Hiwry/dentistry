@@ -83,6 +83,12 @@
             'observacoes' => $patient->observacoes,
             'id' => $patient->id,
             'nome' => $patient->nome,
+            'foto_perfil' => $patient->foto_perfil ? asset('storage/' . $patient->foto_perfil) : null,
+            'data_nascimento' => $patient->data_nascimento ? $patient->data_nascimento->format('Y-m-d') : null,
+            'tipo_prontuario' => $patient->tipo_prontuario,
+            'responsavel_nome' => $patient->responsavel_nome,
+            'responsavel_cpf' => $patient->responsavel_cpf,
+            'responsavel_telefone' => $patient->responsavel_telefone,
         ];
     };
 
@@ -1319,7 +1325,13 @@
                         @endphp
                         <article class="patient-card-item">
                             <div class="card-head">
-                                <div class="card-avatar">{{ $snapshot['initials'] }}</div>
+                                <div class="card-avatar">
+                                    @if(!empty($snapshot['foto_perfil']))
+                                        <img src="{{ $snapshot['foto_perfil'] }}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">
+                                    @else
+                                        {{ $snapshot['initials'] }}
+                                    @endif
+                                </div>
                                 <div class="status-badge {{ $snapshot['status']['class'] }}">{{ $snapshot['status']['label'] }}</div>
                             </div>
                             
@@ -1393,7 +1405,13 @@
                                     <td class="check-cell"><input type="checkbox" class="table-check"></td>
                                     <td>
                                         <div class="patient-cell">
-                                            <div class="patient-avatar">{{ $snapshot['initials'] }}</div>
+                                            <div class="patient-avatar">
+                                                @if(!empty($snapshot['foto_perfil']))
+                                                    <img src="{{ $snapshot['foto_perfil'] }}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">
+                                                @else
+                                                    {{ $snapshot['initials'] }}
+                                                @endif
+                                            </div>
                                             <div>
                                                 <div class="patient-name">{{ $patient->nome }}</div>
                                                 <span class="patient-subtitle">{{ $snapshot['age'] }}</span>
@@ -1481,7 +1499,13 @@
 
                 @if ($featuredPatient && $featuredSnapshot)
                     <div class="featured-person">
-                        <div class="featured-avatar" id="side-avatar">{{ $featuredSnapshot['initials'] }}</div>
+                        <div class="featured-avatar" id="side-avatar">
+                            @if(!empty($featuredSnapshot['foto_perfil']))
+                                <img src="{{ $featuredSnapshot['foto_perfil'] }}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">
+                            @else
+                                {{ $featuredSnapshot['initials'] }}
+                            @endif
+                        </div>
                         <div>
                             <div class="featured-name" id="side-nome">{{ $featuredPatient->nome }}</div>
                             <div class="featured-meta">
@@ -1661,9 +1685,33 @@
             <h3>Novo Paciente</h3>
             <button type="button" class="btn-close-modal close-modal"><i class="fas fa-times"></i></button>
         </div>
-        <form action="{{ route('pacientes.store') }}" method="POST">
+        <form action="{{ route('pacientes.store') }}" method="POST" enctype="multipart/form-data" id="newPatientForm">
             @csrf
             <div class="modal-body">
+                {{-- Área da Foto de Perfil --}}
+                <div class="form-group full" style="display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 20px; border-bottom: 1px solid var(--line); padding-bottom: 20px;">
+                    <label style="font-weight: 700; color: var(--ink);">Foto de Perfil</label>
+                    <div style="position: relative; width: 100px; height: 100px; border-radius: 50%; overflow: hidden; background: #eef7ff; border: 2px solid var(--accent); display: grid; place-items: center;" id="new-photo-preview-container">
+                        <img id="new-photo-preview" src="" style="width: 100%; height: 100%; object-fit: cover; display: none;">
+                        <i class="fas fa-user" id="new-photo-placeholder" style="font-size: 3rem; color: var(--muted);"></i>
+                    </div>
+                    <div style="display: flex; gap: 10px;">
+                        <button type="button" class="ghost-button" onclick="triggerFileInput('new')" style="padding: 6px 14px; font-size: 0.82rem;"><i class="fas fa-upload"></i> Upload</button>
+                        <button type="button" class="ghost-button" onclick="startWebcam('new')" style="padding: 6px 14px; font-size: 0.82rem;"><i class="fas fa-camera"></i> Webcam</button>
+                    </div>
+                    <input type="file" name="foto_perfil_file" id="new_foto_perfil_file" accept="image/*" style="display: none;" onchange="previewFile(this, 'new')">
+                    <input type="hidden" name="foto_perfil_base64" id="new_foto_perfil_base64">
+                    
+                    {{-- Vídeo e captura da Webcam --}}
+                    <div id="new-webcam-container" style="display: none; flex-direction: column; align-items: center; gap: 10px; width: 100%; max-width: 320px; margin-top: 15px;">
+                        <video id="new-webcam-video" autoplay playsinline style="width: 100%; max-width: 320px; height: 240px; border-radius: 12px; background: #000; transform: scaleX(-1);"></video>
+                        <div style="display: flex; gap: 8px;">
+                            <button type="button" class="primary-button" onclick="capturePhoto('new')" style="padding: 6px 12px; font-size: 0.8rem;"><i class="fas fa-circle-dot"></i> Capturar</button>
+                            <button type="button" class="ghost-button" onclick="stopWebcam('new')" style="padding: 6px 12px; font-size: 0.8rem;"><i class="fas fa-times"></i> Cancelar</button>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="form-grid">
                     <div class="form-group full">
                         <label>Nome Completo</label>
@@ -1683,7 +1731,29 @@
                     </div>
                     <div class="form-group">
                         <label>Data de Nascimento</label>
-                        <input type="date" name="data_nascimento">
+                        <input type="date" name="data_nascimento" id="new_data_nascimento" onchange="onBirthdateChange('new')">
+                        <span id="new_age_badge" style="font-size: 0.82rem; font-weight: 700; color: var(--accent); margin-top: 6px; display: none;"></span>
+                    </div>
+
+                    {{-- Campos de Responsável Legal (Exibido apenas para menores de 12 anos) --}}
+                    <div class="form-group full" id="new_responsavel_fields" style="display: none; border: 1px dashed var(--line); padding: 16px; border-radius: 16px; background: rgba(24, 184, 190, 0.03); margin-top: 10px;">
+                        <h4 style="font-size: 0.9rem; font-weight: 700; color: var(--ink); margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
+                            <i class="fas fa-shield-halved" style="color: var(--accent)"></i> Dados do Responsável Legal (Menor de 12 anos)
+                        </h4>
+                        <div class="form-grid" style="gap: 12px;">
+                            <div class="form-group full">
+                                <label>Nome do Responsável</label>
+                                <input type="text" name="responsavel_nome" placeholder="Ex: Maria Silva">
+                            </div>
+                            <div class="form-group">
+                                <label>CPF do Responsável</label>
+                                <input type="text" name="responsavel_cpf" placeholder="000.000.000-00">
+                            </div>
+                            <div class="form-group">
+                                <label>Telefone do Responsável</label>
+                                <input type="text" name="responsavel_telefone" placeholder="(00) 00000-0000">
+                            </div>
+                        </div>
                     </div>
                     <div class="form-group full">
                         <label>Preferência de Lembrete</label>
@@ -1750,10 +1820,34 @@
             <h3>Editar Paciente</h3>
             <button type="button" class="btn-close-modal close-modal"><i class="fas fa-times"></i></button>
         </div>
-        <form id="editPatientForm" method="POST">
+        <form id="editPatientForm" method="POST" enctype="multipart/form-data">
             @csrf
             @method('PUT')
             <div class="modal-body">
+                {{-- Área da Foto de Perfil --}}
+                <div class="form-group full" style="display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 20px; border-bottom: 1px solid var(--line); padding-bottom: 20px;">
+                    <label style="font-weight: 700; color: var(--ink);">Foto de Perfil</label>
+                    <div style="position: relative; width: 100px; height: 100px; border-radius: 50%; overflow: hidden; background: #eef7ff; border: 2px solid var(--accent); display: grid; place-items: center;" id="edit-photo-preview-container">
+                        <img id="edit-photo-preview" src="" style="width: 100%; height: 100%; object-fit: cover; display: none;">
+                        <i class="fas fa-user" id="edit-photo-placeholder" style="font-size: 3rem; color: var(--muted);"></i>
+                    </div>
+                    <div style="display: flex; gap: 10px;">
+                        <button type="button" class="ghost-button" onclick="triggerFileInput('edit')" style="padding: 6px 14px; font-size: 0.82rem;"><i class="fas fa-upload"></i> Upload</button>
+                        <button type="button" class="ghost-button" onclick="startWebcam('edit')" style="padding: 6px 14px; font-size: 0.82rem;"><i class="fas fa-camera"></i> Webcam</button>
+                    </div>
+                    <input type="file" name="foto_perfil_file" id="edit_foto_perfil_file" accept="image/*" style="display: none;" onchange="previewFile(this, 'edit')">
+                    <input type="hidden" name="foto_perfil_base64" id="edit_foto_perfil_base64">
+                    
+                    {{-- Vídeo e captura da Webcam --}}
+                    <div id="edit-webcam-container" style="display: none; flex-direction: column; align-items: center; gap: 10px; width: 100%; max-width: 320px; margin-top: 15px;">
+                        <video id="edit-webcam-video" autoplay playsinline style="width: 100%; max-width: 320px; height: 240px; border-radius: 12px; background: #000; transform: scaleX(-1);"></video>
+                        <div style="display: flex; gap: 8px;">
+                            <button type="button" class="primary-button" onclick="capturePhoto('edit')" style="padding: 6px 12px; font-size: 0.8rem;"><i class="fas fa-circle-dot"></i> Capturar</button>
+                            <button type="button" class="ghost-button" onclick="stopWebcam('edit')" style="padding: 6px 12px; font-size: 0.8rem;"><i class="fas fa-times"></i> Cancelar</button>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="form-grid">
                     <div class="form-group full">
                         <label>Nome Completo</label>
@@ -1773,7 +1867,29 @@
                     </div>
                     <div class="form-group">
                         <label>Data de Nascimento</label>
-                        <input type="date" name="data_nascimento" id="edit_data_nascimento">
+                        <input type="date" name="data_nascimento" id="edit_data_nascimento" onchange="onBirthdateChange('edit')">
+                        <span id="edit_age_badge" style="font-size: 0.82rem; font-weight: 700; color: var(--accent); margin-top: 6px; display: none;"></span>
+                    </div>
+
+                    {{-- Campos de Responsável Legal (Exibido apenas para menores de 12 anos) --}}
+                    <div class="form-group full" id="edit_responsavel_fields" style="display: none; border: 1px dashed var(--line); padding: 16px; border-radius: 16px; background: rgba(24, 184, 190, 0.03); margin-top: 10px;">
+                        <h4 style="font-size: 0.9rem; font-weight: 700; color: var(--ink); margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
+                            <i class="fas fa-shield-halved" style="color: var(--accent)"></i> Dados do Responsável Legal (Menor de 12 anos)
+                        </h4>
+                        <div class="form-grid" style="gap: 12px;">
+                            <div class="form-group full">
+                                <label>Nome do Responsável</label>
+                                <input type="text" name="responsavel_nome" id="edit_responsavel_nome" placeholder="Ex: Maria Silva">
+                            </div>
+                            <div class="form-group">
+                                <label>CPF do Responsável</label>
+                                <input type="text" name="responsavel_cpf" id="edit_responsavel_cpf" placeholder="000.000.000-00">
+                            </div>
+                            <div class="form-group">
+                                <label>Telefone do Responsável</label>
+                                <input type="text" name="responsavel_telefone" id="edit_responsavel_telefone" placeholder="(00) 00000-0000">
+                            </div>
+                        </div>
                     </div>
                     <div class="form-group full">
                         <label>Preferência de Lembrete</label>
@@ -2075,7 +2191,32 @@
                 document.getElementById('edit_plano_inicio').value = patient.plano_inicio ? patient.plano_inicio.split('T')[0] : '';
                 document.getElementById('edit_plano_fim').value = patient.plano_fim ? patient.plano_fim.split('T')[0] : '';
                 document.getElementById('edit_observacoes').value = patient.observacoes || '';
+                
+                // Limpar campos de webcam e base64 anteriores
+                document.getElementById('edit_foto_perfil_base64').value = '';
+                document.getElementById('edit_foto_perfil_file').value = '';
+                stopWebcam('edit');
+
+                // Visualização de foto de perfil
+                const previewImg = document.getElementById('edit-photo-preview');
+                const placeholder = document.getElementById('edit-photo-placeholder');
+                if (patient.foto_perfil) {
+                    previewImg.src = `/storage/${patient.foto_perfil}`;
+                    previewImg.style.display = 'block';
+                    placeholder.style.display = 'none';
+                } else {
+                    previewImg.src = '';
+                    previewImg.style.display = 'none';
+                    placeholder.style.display = 'block';
+                }
+
+                // Preencher campos de responsável legal
+                document.getElementById('edit_responsavel_nome').value = patient.responsavel_nome || '';
+                document.getElementById('edit_responsavel_cpf').value = patient.responsavel_cpf || '';
+                document.getElementById('edit_responsavel_telefone').value = patient.responsavel_telefone || '';
+
                 updatePlanFields('edit');
+                onBirthdateChange('edit');
                 
                 openModal('editPatientModal');
             });
@@ -2119,7 +2260,13 @@
                 const treatment = document.getElementById('side-treatment');
                 const obs = document.getElementById('side-obs');
 
-                if (avatar) avatar.innerText = snapshot.initials;
+                if (avatar) {
+                    if (snapshot.foto_perfil) {
+                        avatar.innerHTML = `<img src="${snapshot.foto_perfil}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">`;
+                    } else {
+                        avatar.innerHTML = snapshot.initials;
+                    }
+                }
                 if (nome) nome.innerText = snapshot.nome;
                 if (age) age.innerText = snapshot.age;
                 if (cpf) cpf.innerText = snapshot.cpf ? ` • CPF ${snapshot.cpf}` : '';
@@ -2183,6 +2330,133 @@
             }
         @endif
     });
+
+    // Funções auxiliares para Foto de Perfil e Webcam (Milestone 2)
+    function triggerFileInput(prefix) {
+        document.getElementById(prefix + '_foto_perfil_file').click();
+    }
+
+    function previewFile(input, prefix) {
+        const file = input.files[0];
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const previewImg = document.getElementById(prefix + '-photo-preview');
+                const placeholder = document.getElementById(prefix + '-photo-placeholder');
+                
+                previewImg.src = e.target.result;
+                previewImg.style.display = 'block';
+                placeholder.style.display = 'none';
+                
+                document.getElementById(prefix + '_foto_perfil_base64').value = '';
+                stopWebcam(prefix);
+            };
+            reader.readAsDataURL(file);
+        }
+    }
+
+    const webcamStreams = {};
+
+    function startWebcam(prefix) {
+        const video = document.getElementById(prefix + '-webcam-video');
+        const container = document.getElementById(prefix + '-webcam-container');
+        
+        if (!video || !container) return;
+        
+        container.style.display = 'flex';
+        stopWebcam(prefix);
+        
+        navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+            .then(function(stream) {
+                webcamStreams[prefix] = stream;
+                video.srcObject = stream;
+            })
+            .catch(function(err) {
+                console.error("Camera access error: ", err);
+                alert("Não foi possível acessar a câmera. Verifique se o navegador tem permissão ou se o endereço usa HTTPS/localhost.");
+                container.style.display = 'none';
+            });
+    }
+
+    function capturePhoto(prefix) {
+        const video = document.getElementById(prefix + '-webcam-video');
+        const previewImg = document.getElementById(prefix + '-photo-preview');
+        const placeholder = document.getElementById(prefix + '-photo-placeholder');
+        const base64Input = document.getElementById(prefix + '_foto_perfil_base64');
+        
+        if (!video || !previewImg || !placeholder || !base64Input) return;
+        
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth || 640;
+        canvas.height = video.videoHeight || 480;
+        
+        const ctx = canvas.getContext('2d');
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        
+        const dataUrl = canvas.toDataURL('image/jpeg');
+        
+        previewImg.src = dataUrl;
+        previewImg.style.display = 'block';
+        placeholder.style.display = 'none';
+        
+        base64Input.value = dataUrl;
+        document.getElementById(prefix + '_foto_perfil_file').value = '';
+        
+        stopWebcam(prefix);
+    }
+
+    function stopWebcam(prefix) {
+        const stream = webcamStreams[prefix];
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+            delete webcamStreams[prefix];
+        }
+        
+        const video = document.getElementById(prefix + '-webcam-video');
+        if (video) video.srcObject = null;
+        
+        const container = document.getElementById(prefix + '-webcam-container');
+        if (container) container.style.display = 'none';
+    }
+
+    function onBirthdateChange(prefix) {
+        const input = document.getElementById(prefix + '_data_nascimento');
+        const badge = document.getElementById(prefix + '_age_badge');
+        const respFields = document.getElementById(prefix + '_responsavel_fields');
+        
+        if (!input || !input.value) {
+            if (badge) badge.style.display = 'none';
+            if (respFields) respFields.style.display = 'none';
+            return;
+        }
+        
+        const birthDate = new Date(input.value);
+        const today = new Date();
+        
+        let age = today.getFullYear() - birthDate.getFullYear();
+        const monthDiff = today.getMonth() - birthDate.getMonth();
+        if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+            age--;
+        }
+        
+        if (badge) {
+            badge.innerText = `Idade calculada: ${age} ano${age !== 1 ? 's' : ''} (Perfil: ${age <= 12 ? 'Infantil' : 'Adulto'})`;
+            badge.style.display = 'inline-block';
+        }
+        
+        if (respFields) {
+            const respNome = document.getElementById(prefix + '_responsavel_nome');
+            if (age <= 12) {
+                respFields.style.display = 'block';
+                if (respNome) respNome.setAttribute('required', 'required');
+            } else {
+                respFields.style.display = 'none';
+                if (respNome) respNome.removeAttribute('required');
+            }
+        }
+    }
 </script>
 @endpush
 @endsection

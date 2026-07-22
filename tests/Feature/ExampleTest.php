@@ -185,4 +185,32 @@ class ExampleTest extends TestCase
             'plano_id' => $plan->id,
         ]);
     }
+
+    public function test_can_search_patients(): void
+    {
+        $tenant = Tenant::create([
+            'nome' => 'Clínica Busca',
+            'slug' => 'clinica-busca',
+        ]);
+
+        $user = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => 'admin',
+        ]);
+
+        $patient = \App\Models\Paciente::create([
+            'tenant_id' => $tenant->id,
+            'nome' => 'Maria Silva',
+            'celular' => '11999992222',
+            'modalidade_atendimento' => 'avulso',
+        ]);
+
+        $response = $this->actingAs($user)->get(route('pacientes.search', ['q' => 'Maria']));
+
+        $response->assertOk();
+        $response->assertJsonFragment([
+            'nome' => 'Maria Silva',
+        ]);
+    }
 }
+

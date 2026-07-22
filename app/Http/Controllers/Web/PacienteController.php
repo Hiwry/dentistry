@@ -210,10 +210,31 @@ class PacienteController extends Controller
             'plano_inicio' => 'nullable|date',
             'plano_fim' => 'nullable|date|after_or_equal:plano_inicio',
             'observacoes' => 'nullable|string',
+            'responsavel_nome' => 'nullable|string|max:255',
+            'responsavel_cpf' => 'nullable|string|max:14',
+            'responsavel_telefone' => 'nullable|string|max:20',
         ]);
 
         $validated['tenant_id'] = Auth::user()->tenant_id;
         $validated = $this->normalizePlanData($validated);
+
+        // Processamento de Foto de Perfil
+        if ($request->hasFile('foto_perfil_file')) {
+            $path = $request->file('foto_perfil_file')->store('fotos_pacientes', 'public');
+            $validated['foto_perfil'] = $path;
+        } elseif ($request->filled('foto_perfil_base64')) {
+            $base64 = $request->input('foto_perfil_base64');
+            if (preg_match('/^data:image\/(\w+);base64,/', $base64, $type)) {
+                $data = substr($base64, strpos($base64, ',') + 1);
+                $type = strtolower($type[1]);
+                if (in_array($type, ['png', 'jpg', 'jpeg', 'webp'])) {
+                    $data = base64_decode($data);
+                    $filename = 'fotos_pacientes/' . uniqid() . '.' . $type;
+                    \Illuminate\Support\Facades\Storage::disk('public')->put($filename, $data);
+                    $validated['foto_perfil'] = $filename;
+                }
+            }
+        }
 
         Paciente::create($validated);
 
@@ -240,9 +261,37 @@ class PacienteController extends Controller
             'plano_inicio' => 'nullable|date',
             'plano_fim' => 'nullable|date|after_or_equal:plano_inicio',
             'observacoes' => 'nullable|string',
+            'responsavel_nome' => 'nullable|string|max:255',
+            'responsavel_cpf' => 'nullable|string|max:14',
+            'responsavel_telefone' => 'nullable|string|max:20',
         ]);
 
         $validated = $this->normalizePlanData($validated);
+
+        // Processamento de Foto de Perfil
+        if ($request->hasFile('foto_perfil_file')) {
+            // Se houver foto antiga, podemos remover, mas não é obrigatório
+            if ($paciente->foto_perfil) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($paciente->foto_perfil);
+            }
+            $path = $request->file('foto_perfil_file')->store('fotos_pacientes', 'public');
+            $validated['foto_perfil'] = $path;
+        } elseif ($request->filled('foto_perfil_base64')) {
+            if ($paciente->foto_perfil) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($paciente->foto_perfil);
+            }
+            $base64 = $request->input('foto_perfil_base64');
+            if (preg_match('/^data:image\/(\w+);base64,/', $base64, $type)) {
+                $data = substr($base64, strpos($base64, ',') + 1);
+                $type = strtolower($type[1]);
+                if (in_array($type, ['png', 'jpg', 'jpeg', 'webp'])) {
+                    $data = base64_decode($data);
+                    $filename = 'fotos_pacientes/' . uniqid() . '.' . $type;
+                    \Illuminate\Support\Facades\Storage::disk('public')->put($filename, $data);
+                    $validated['foto_perfil'] = $filename;
+                }
+            }
+        }
 
         $paciente->update($validated);
 

@@ -19,9 +19,10 @@ class ProcedimentoRealizado extends Model
         'profissional_id', 'auxiliar_id', 'orcamento_id',
         'procedimento', 'dente_regiao', 'codigo_tuss', 'quantidade',
         'materiais', 'valor', 'status_financeiro',
+        'notas_evolucao', 'anexos_ids',
     ];
 
-    protected $casts = ['valor' => 'decimal:2'];
+    protected $casts = ['valor' => 'decimal:2', 'anexos_ids' => 'array'];
 
     public function tenant(): BelongsTo { return $this->belongsTo(Tenant::class); }
     public function paciente(): BelongsTo { return $this->belongsTo(Paciente::class); }

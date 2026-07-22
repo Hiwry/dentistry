@@ -79,4 +79,32 @@ class AtendimentoRegistro extends Model
 
         return $tenantId ? $query->where($this->getTable() . '.tenant_id', $tenantId) : $query;
     }
+
+    /**
+     * Check if this record is locked (finalized > 24h ago).
+     */
+    public function isLocked(): bool
+    {
+        if ($this->status !== 'finalizado' || !$this->finalizado_em) {
+            return false;
+        }
+        return $this->finalizado_em->diffInHours(now()) > 24;
+    }
+
+    /**
+     * Get human-readable lock status label.
+     */
+    public function lockLabel(): string
+    {
+        if (!$this->finalizado_em || $this->status !== 'finalizado') {
+            return 'Rascunho';
+        }
+
+        if ($this->isLocked()) {
+            return 'Bloqueado (> 24h)';
+        }
+
+        $hoursLeft = 24 - $this->finalizado_em->diffInHours(now());
+        return "Editável ({$hoursLeft}h restantes)";
+    }
 }

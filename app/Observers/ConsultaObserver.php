@@ -11,6 +11,10 @@ class ConsultaObserver
     public function created(Consulta $consulta): void
     {
         $this->disparar($consulta, 'consulta_agendada');
+
+        if (in_array($consulta->status, ['agendada', 'agendado'], true)) {
+            \App\Jobs\EnviarConfirmacaoConsultaJob::dispatch($consulta->id);
+        }
     }
 
     public function updated(Consulta $consulta): void

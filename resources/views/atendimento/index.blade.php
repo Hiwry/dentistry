@@ -4,15 +4,56 @@
     $hasConsulta = (bool) $selectedConsulta;
     $recordStatus = $registro?->status ?? 'rascunho';
     $odontogramForJson = old('odontograma_json') ? json_decode(old('odontograma_json'), true) : $odontogramMap;
-    $upperTeethNumbers = [18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28];
-    $upperTeeth = collect($upperTeethNumbers)->map(fn($n) => ['number'=>$n,'tone'=>$odontogramForJson[(string)$n]['tone']??null]);
-    $lowerTeethNumbers = [48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38];
-    $lowerTeeth = collect($lowerTeethNumbers)->map(fn($n) => ['number'=>$n,'tone'=>$odontogramForJson[(string)$n]['tone']??null]);
+    $mapTooth = function($n) use ($odontogramForJson) {
+        $data = $odontogramForJson[(string)$n] ?? [];
+        return [
+            'number'            => $n,
+            'tone'              => $data['tone'] ?? null,
+            'condicoes_codigos' => $data['condicoes_codigos'] ?? [],
+            'condicoes_ids'     => $data['condicoes_ids'] ?? [],
+            'condicoes'         => $data['condicoes'] ?? [],
+            'face'              => $data['face'] ?? null,
+        ];
+    };
 
-    $upperDeciduousNumbers = [55,54,53,52,51,61,62,63,64,65];
-    $upperDeciduous = collect($upperDeciduousNumbers)->map(fn($n) => ['number'=>$n,'tone'=>$odontogramForJson[(string)$n]['tone']??null]);
-    $lowerDeciduousNumbers = [85,84,83,82,81,71,72,73,74,75];
-    $lowerDeciduous = collect($lowerDeciduousNumbers)->map(fn($n) => ['number'=>$n,'tone'=>$odontogramForJson[(string)$n]['tone']??null]);
+    // Helper: get quadrant number (1-8) from tooth number
+    $getQuadrante = function(int $n): int {
+        return (int) substr((string)$n, 0, 1);
+    };
+
+    // Helper: dado uma face e o dente, retorna a classe CSS correta para o marcador
+    // Q1, Q4: mesial = lado direito visual, distal = lado esquerdo visual
+    // Q2, Q3: mesial = lado esquerdo visual, distal = lado direito visual
+    $getFaceClass = function(string $face, int $quadrante): string {
+        $mesialNaDireita = in_array($quadrante, [1, 4, 5, 8]);
+        if ($face === 'oclusal')  return 'face-oclusal';
+        if ($face === 'cervical') return 'face-cervical';
+        if ($face === 'mesial')   return $mesialNaDireita ? 'face-right' : 'face-left';
+        if ($face === 'distal')   return $mesialNaDireita ? 'face-left'  : 'face-right';
+        return 'face-oclusal'; // fallback
+    };
+
+    $quadrantesMap = [
+        'Q1' => [18, 17, 16, 15, 14, 13, 12, 11],
+        'Q2' => [21, 22, 23, 24, 25, 26, 27, 28],
+        'Q4' => [48, 47, 46, 45, 44, 43, 42, 41],
+        'Q3' => [31, 32, 33, 34, 35, 36, 37, 38]
+    ];
+    $quadrantes = [];
+    foreach ($quadrantesMap as $qKey => $teethList) {
+        $quadrantes[$qKey] = collect($teethList)->map($mapTooth);
+    }
+
+    $quadrantesDeciduosMap = [
+        'Q5' => [55, 54, 53, 52, 51],
+        'Q6' => [61, 62, 63, 64, 65],
+        'Q8' => [85, 84, 83, 82, 81],
+        'Q7' => [71, 72, 73, 74, 75]
+    ];
+    $quadrantesDeciduos = [];
+    foreach ($quadrantesDeciduosMap as $qKey => $teethList) {
+        $quadrantesDeciduos[$qKey] = collect($teethList)->map($mapTooth);
+    }
 
     $oldPlanText = old('plano_text'); $oldPlanDone = old('plano_done');
     $planInputs = collect($oldPlanText ?? collect($planItems)->pluck('label')->all())->map(function($label,$i) use($planItems,$oldPlanDone) {
@@ -130,17 +171,317 @@
             <article class="care-card">
                 <div class="record-card-head"><div class="card-head" style="margin-bottom:14px"><h2 class="card-title">Registro do atendimento</h2></div></div>
                 <div class="record-tabs">
-                    <div class="record-tab active" data-target="tab-evolucao"><i class="fas fa-notes-medical"></i> Evolução</div>
+                    <div class="record-tab active" data-target="tab-paciente"><i class="fas fa-user"></i> Paciente</div>
                     <div class="record-tab" data-target="tab-anamnese"><i class="fas fa-clipboard-list"></i> Anamnese</div>
+                    <div class="record-tab" data-target="tab-exames"><i class="fas fa-file-medical"></i> Exames</div>
                     <div class="record-tab" data-target="tab-odontograma"><i class="fas fa-tooth"></i> Odontograma</div>
                     <div class="record-tab" data-target="tab-plano"><i class="fas fa-list-check"></i> Plano</div>
+                    <div class="record-tab" data-target="tab-evolucao"><i class="fas fa-notes-medical"></i> Evolução</div>
                     <div class="record-tab" data-target="tab-documentos"><i class="fas fa-file-lines"></i> Documentos</div>
+                    <div class="record-tab" data-target="tab-financeiro"><i class="fas fa-wallet"></i> Financeiro</div>
                     <div class="record-tab" data-target="tab-anexos"><i class="fas fa-paperclip"></i> Anexos</div>
                     <div class="record-tab" data-target="tab-periodontograma"><i class="fas fa-chart-line"></i> Perio</div>
                 </div>
                 <div class="record-body">
+                    {{-- TAB: Paciente --}}
+                    <div class="tab-pane active" id="tab-paciente">
+                        <div class="patient-detail-tab" style="display:grid;grid-template-columns:140px 1fr;gap:24px;background:#fff;padding:20px;border-radius:18px;border:1px solid rgba(223, 233, 244, 0.8)">
+                            <div style="display:flex;flex-direction:column;align-items:center;gap:12px">
+                                <div class="patient-avatar" style="width:120px;height:120px;border-radius:24px;font-size:2.5rem;display:grid;place-items:center;background:linear-gradient(135deg, var(--accent) 0%, #1f6eea 100%);color:white;box-shadow: 0 12px 24px rgba(24, 184, 190, 0.2)">
+                                    @if($selectedConsulta->paciente->foto_perfil)
+                                        <img src="{{ asset('storage/' . $selectedConsulta->paciente->foto_perfil) }}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 24px;">
+                                    @else
+                                        {{ collect(preg_split('/\s+/', trim($selectedConsulta->paciente->nome)))->take(2)->map(fn($p)=>strtoupper(substr($p,0,1)))->implode('') }}
+                                    @endif
+                                </div>
+                                <span class="status-pill {{ $selectedConsulta->paciente->tipo_prontuario === 'infantil' ? 'rescheduled' : 'live' }}" style="font-weight:800;text-transform:capitalize">
+                                    Perfil {{ $selectedConsulta->paciente->tipo_prontuario }}
+                                </span>
+                            </div>
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+                                <div><strong style="color:var(--muted);font-size:.78rem;display:block">Nome Completo</strong><span style="font-weight:700;font-size:1.1rem;color:var(--ink)">{{ $selectedConsulta->paciente->nome }}</span></div>
+                                <div><strong style="color:var(--muted);font-size:.78rem;display:block">WhatsApp / Celular</strong><span style="font-weight:700;color:var(--ink)">{{ $selectedConsulta->paciente->celular }}</span></div>
+                                <div><strong style="color:var(--muted);font-size:.78rem;display:block">E-mail</strong><span style="font-weight:700;color:var(--ink)">{{ $selectedConsulta->paciente->email ?: 'Não informado' }}</span></div>
+                                <div><strong style="color:var(--muted);font-size:.78rem;display:block">CPF</strong><span style="font-weight:700;color:var(--ink)">{{ $selectedConsulta->paciente->cpf ?: 'Não informado' }}</span></div>
+                                <div><strong style="color:var(--muted);font-size:.78rem;display:block">Data de Nascimento</strong><span style="font-weight:700;color:var(--ink)">{{ $selectedConsulta->paciente->data_nascimento?->format('d/m/Y') ?: '—' }} ({{ $selectedConsulta->paciente->data_nascimento?->age }} anos)</span></div>
+                                
+                                @if($selectedConsulta->paciente->tipo_prontuario === 'infantil')
+                                    <div style="grid-column:1/-1;border-top:1px dashed #cbd5e1;padding-top:16px;margin-top:8px">
+                                        <h4 style="font-size:.88rem;font-weight:800;color:var(--ink);margin-bottom:12px"><i class="fas fa-shield-halved"></i> Responsável Legal (Menor de Idade)</h4>
+                                        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:16px">
+                                            <div><strong style="color:var(--muted);font-size:.74rem;display:block">Nome do Responsável</strong><span style="font-weight:700">{{ $selectedConsulta->paciente->responsavel_nome }}</span></div>
+                                            <div><strong style="color:var(--muted);font-size:.74rem;display:block">CPF do Responsável</strong><span>{{ $selectedConsulta->paciente->responsavel_cpf ?: '—' }}</span></div>
+                                            <div><strong style="color:var(--muted);font-size:.74rem;display:block">Telefone do Responsável</strong><span>{{ $selectedConsulta->paciente->responsavel_telefone ?: '—' }}</span></div>
+                                        </div>
+                                    </div>
+                                @endif
+                                
+                                <div style="grid-column:1/-1;border-top:1px dashed #cbd5e1;padding-top:16px;margin-top:8px">
+                                    <strong style="color:var(--muted);font-size:.78rem;display:block">Observações Cadastrais</strong>
+                                    <p style="margin:4px 0 0;font-size:.88rem;color:#4b5e7a">{{ $selectedConsulta->paciente->observacoes ?: 'Sem observações.' }}</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- TAB: Anamnese --}}
+                    <div class="tab-pane" id="tab-anamnese" style="display:none">
+                        @include('atendimento.partials.tab-anamnese')
+                    </div>
+
+                    {{-- TAB: Exames --}}
+                    <div class="tab-pane" id="tab-exames" style="display:none">
+                        @include('atendimento.partials.tab-exames')
+                    </div>
+
+                    {{-- TAB: Odontograma --}}
+                    <div class="tab-pane" id="tab-odontograma" style="display:none">
+                        @php
+                            $getToothClasses = function($t) {
+                                $classes = $t['tone'] ?? '';
+                                if (!empty($t['condicoes_codigos'])) {
+                                    foreach ($t['condicoes_codigos'] as $code) {
+                                        $classes .= ' cond-' . $code;
+                                    }
+                                }
+                                return $classes;
+                            };
+                        @endphp
+                        <div class="odontogram-shell">
+                            <div class="odontogram-header" style="margin-bottom:16px">
+                                <div>
+                                    <h2 class="odontogram-header-title">Odontograma Interativo</h2>
+                                    <div class="odontogram-subtitle">Clique em qualquer dente para alterar status, marcar extração ou gerenciar pinos de análise</div>
+                                </div>
+                                <div style="display:flex;gap:12px;align-items:center">
+                                    <label class="decidual-toggle" style="display:flex;align-items:center;gap:6px;font-size:.78rem;font-weight:700;cursor:pointer;background:#f1f5f9;padding:6px 12px;border-radius:20px;color:var(--muted)">
+                                        <input type="checkbox" id="toggleDecidual" style="accent-color:var(--accent)">
+                                        Dentição Decídua (Infantil)
+                                    </label>
+                                    <button type="button" class="care-button is-small is-secondary" id="fullscreenOdontoBtn" title="Tela cheia"><i class="fas fa-expand"></i></button>
+                                </div>
+                            </div>
+                            <div class="odontogram-quadrantes permanent-arch">
+                                <!-- Arcada Superior -->
+                                <div class="arcada upper-arch">
+                                    <!-- Q1 - Superior Direito -->
+                                    <div class="quadrante">
+                                        <div class="quadrante-header">
+                                            <span class="quadrante-titulo">1º Quadrante</span>
+                                            <span class="quadrante-nome">Superior Direito</span>
+                                        </div>
+                                        <div class="lista-dentes">
+                                            @foreach($quadrantes['Q1'] as $t)
+                                                @php $q = $getQuadrante($t['number']); @endphp
+                                                <div class="tooth-item {{ $getToothClasses($t) }}" data-dente="{{ $t['number'] }}" data-quadrante="{{ $q }}">
+                                                    <div class="tooth-top-pin"></div>
+                                                    <button type="button" class="tooth-button dente-btn {{ $getToothClasses($t) }}" data-tooth="{{ $t['number'] }}" data-dente="{{ $t['number'] }}" data-tone="{{ $t['tone'] ?? '' }}" aria-label="Dente {{ $t['number'] }}">
+                                                        <div class="tooth-image-wrap">
+                                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $t['number']])
+                                                        </div>
+                                                    </button>
+                                                    <span class="tooth-number dente-numero">{{ $t['number'] }}</span>
+                                                    <div class="tooth-status-dots"></div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+
+                                    <!-- Q2 - Superior Esquerdo -->
+                                    <div class="quadrante">
+                                        <div class="quadrante-header">
+                                            <span class="quadrante-titulo">2º Quadrante</span>
+                                            <span class="quadrante-nome">Superior Esquerdo</span>
+                                        </div>
+                                        <div class="lista-dentes">
+                                            @foreach($quadrantes['Q2'] as $t)
+                                                @php $q = $getQuadrante($t['number']); @endphp
+                                                <div class="tooth-item {{ $getToothClasses($t) }}" data-dente="{{ $t['number'] }}" data-quadrante="{{ $q }}">
+                                                    <div class="tooth-top-pin"></div>
+                                                    <button type="button" class="tooth-button dente-btn {{ $getToothClasses($t) }}" data-tooth="{{ $t['number'] }}" data-dente="{{ $t['number'] }}" data-tone="{{ $t['tone'] ?? '' }}" aria-label="Dente {{ $t['number'] }}">
+                                                        <div class="tooth-image-wrap">
+                                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $t['number']])
+                                                        </div>
+                                                    </button>
+                                                    <span class="tooth-number dente-numero">{{ $t['number'] }}</span>
+                                                    <div class="tooth-status-dots"></div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Arcada Inferior -->
+                                <div class="arcada lower-arch">
+                                    <!-- Q4 - Inferior Direito -->
+                                    <div class="quadrante">
+                                        <div class="quadrante-header">
+                                            <span class="quadrante-titulo">4º Quadrante</span>
+                                            <span class="quadrante-nome">Inferior Direito</span>
+                                        </div>
+                                        <div class="lista-dentes">
+                                            @foreach($quadrantes['Q4'] as $t)
+                                                @php $q = $getQuadrante($t['number']); @endphp
+                                                <div class="tooth-item {{ $getToothClasses($t) }}" data-dente="{{ $t['number'] }}" data-quadrante="{{ $q }}">
+                                                    <div class="tooth-top-pin"></div>
+                                                    <button type="button" class="tooth-button dente-btn {{ $getToothClasses($t) }}" data-tooth="{{ $t['number'] }}" data-dente="{{ $t['number'] }}" data-tone="{{ $t['tone'] ?? '' }}" aria-label="Dente {{ $t['number'] }}">
+                                                        <div class="tooth-image-wrap">
+                                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $t['number']])
+                                                        </div>
+                                                    </button>
+                                                    <span class="tooth-number dente-numero">{{ $t['number'] }}</span>
+                                                    <div class="tooth-status-dots"></div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+
+                                    <!-- Q3 - Inferior Esquerdo -->
+                                    <div class="quadrante">
+                                        <div class="quadrante-header">
+                                            <span class="quadrante-titulo">3º Quadrante</span>
+                                            <span class="quadrante-nome">Inferior Esquerdo</span>
+                                        </div>
+                                        <div class="lista-dentes">
+                                            @foreach($quadrantes['Q3'] as $t)
+                                                @php $q = $getQuadrante($t['number']); @endphp
+                                                <div class="tooth-item {{ $getToothClasses($t) }}" data-dente="{{ $t['number'] }}" data-quadrante="{{ $q }}">
+                                                    <div class="tooth-top-pin"></div>
+                                                    <button type="button" class="tooth-button dente-btn {{ $getToothClasses($t) }}" data-tooth="{{ $t['number'] }}" data-dente="{{ $t['number'] }}" data-tone="{{ $t['tone'] ?? '' }}" aria-label="Dente {{ $t['number'] }}">
+                                                        <div class="tooth-image-wrap">
+                                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $t['number']])
+                                                        </div>
+                                                    </button>
+                                                    <span class="tooth-number dente-numero">{{ $t['number'] }}</span>
+                                                    <div class="tooth-status-dots"></div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="odontogram-quadrantes deciduous-arch" style="display:none">
+                                <!-- Arcada Superior Decídua -->
+                                <div class="arcada upper-arch">
+                                    <!-- Q5 - Superior Direito -->
+                                    <div class="quadrante">
+                                        <div class="quadrante-header">
+                                            <span class="quadrante-titulo">5º Quadrante</span>
+                                            <span class="quadrante-nome">Superior Direito (Decíduo)</span>
+                                        </div>
+                                        <div class="lista-dentes">
+                                            @foreach($quadrantesDeciduos['Q5'] as $t)
+                                                @php $q = $getQuadrante($t['number']); @endphp
+                                                <div class="tooth-item {{ $getToothClasses($t) }}" data-dente="{{ $t['number'] }}" data-quadrante="{{ $q }}">
+                                                    <div class="tooth-top-pin"></div>
+                                                    <button type="button" class="tooth-button dente-btn {{ $getToothClasses($t) }}" data-tooth="{{ $t['number'] }}" data-dente="{{ $t['number'] }}" data-tone="{{ $t['tone'] ?? '' }}" aria-label="Dente {{ $t['number'] }}">
+                                                        <div class="tooth-image-wrap">
+                                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $t['number']])
+                                                        </div>
+                                                    </button>
+                                                    <span class="tooth-number dente-numero">{{ $t['number'] }}</span>
+                                                    <div class="tooth-status-dots"></div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+
+                                    <!-- Q6 - Superior Esquerdo -->
+                                    <div class="quadrante">
+                                        <div class="quadrante-header">
+                                            <span class="quadrante-titulo">6º Quadrante</span>
+                                            <span class="quadrante-nome">Superior Esquerdo (Decíduo)</span>
+                                        </div>
+                                        <div class="lista-dentes">
+                                            @foreach($quadrantesDeciduos['Q6'] as $t)
+                                                @php $q = $getQuadrante($t['number']); @endphp
+                                                <div class="tooth-item {{ $getToothClasses($t) }}" data-dente="{{ $t['number'] }}" data-quadrante="{{ $q }}">
+                                                    <div class="tooth-top-pin"></div>
+                                                    <button type="button" class="tooth-button dente-btn {{ $getToothClasses($t) }}" data-tooth="{{ $t['number'] }}" data-dente="{{ $t['number'] }}" data-tone="{{ $t['tone'] ?? '' }}" aria-label="Dente {{ $t['number'] }}">
+                                                        <div class="tooth-image-wrap">
+                                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $t['number']])
+                                                        </div>
+                                                    </button>
+                                                    <span class="tooth-number dente-numero">{{ $t['number'] }}</span>
+                                                    <div class="tooth-status-dots"></div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Arcada Inferior Decídua -->
+                                <div class="arcada lower-arch">
+                                    <!-- Q8 - Inferior Direito -->
+                                    <div class="quadrante">
+                                        <div class="quadrante-header">
+                                            <span class="quadrante-titulo">8º Quadrante</span>
+                                            <span class="quadrante-nome">Inferior Direito (Decíduo)</span>
+                                        </div>
+                                        <div class="lista-dentes">
+                                            @foreach($quadrantesDeciduos['Q8'] as $t)
+                                                @php $q = $getQuadrante($t['number']); @endphp
+                                                <div class="tooth-item {{ $getToothClasses($t) }}" data-dente="{{ $t['number'] }}" data-quadrante="{{ $q }}">
+                                                    <div class="tooth-top-pin"></div>
+                                                    <button type="button" class="tooth-button dente-btn {{ $getToothClasses($t) }}" data-tooth="{{ $t['number'] }}" data-dente="{{ $t['number'] }}" data-tone="{{ $t['tone'] ?? '' }}" aria-label="Dente {{ $t['number'] }}">
+                                                        <div class="tooth-image-wrap">
+                                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $t['number']])
+                                                        </div>
+                                                    </button>
+                                                    <span class="tooth-number dente-numero">{{ $t['number'] }}</span>
+                                                    <div class="tooth-status-dots"></div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+
+                                    <!-- Q7 - Inferior Esquerdo -->
+                                    <div class="quadrante">
+                                        <div class="quadrante-header">
+                                            <span class="quadrante-titulo">7º Quadrante</span>
+                                            <span class="quadrante-nome">Inferior Esquerdo (Decíduo)</span>
+                                        </div>
+                                        <div class="lista-dentes">
+                                            @foreach($quadrantesDeciduos['Q7'] as $t)
+                                                @php $q = $getQuadrante($t['number']); @endphp
+                                                <div class="tooth-item {{ $getToothClasses($t) }}" data-dente="{{ $t['number'] }}" data-quadrante="{{ $q }}">
+                                                    <div class="tooth-top-pin"></div>
+                                                    <button type="button" class="tooth-button dente-btn {{ $getToothClasses($t) }}" data-tooth="{{ $t['number'] }}" data-dente="{{ $t['number'] }}" data-tone="{{ $t['tone'] ?? '' }}" aria-label="Dente {{ $t['number'] }}">
+                                                        <div class="tooth-image-wrap">
+                                                            @include('atendimento.partials.tooth-svg', ['toothNumber' => $t['number']])
+                                                        </div>
+                                                    </button>
+                                                    <span class="tooth-number dente-numero">{{ $t['number'] }}</span>
+                                                    <div class="tooth-status-dots"></div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="record-legend">
+                                <div class="legend-items">
+                                    <span class="legend-item-dot obs">Observação</span>
+                                    <span class="legend-item-dot treat">Tratamento</span>
+                                    <span class="legend-item-dot progress">Em andamento</span>
+                                    <span class="legend-item-dot done">Realizado</span>
+                                    <span class="legend-item-dot followup">Acompanhamento</span>
+                                    <span class="legend-item-dot urgent">Urgência</span>
+                                </div>
+                                <button type="button" class="legend-extracted-btn" id="filterExtractedBtn">
+                                    <strong style="font-weight:900;color:#ef4444">✕</strong> Dente Extraído / Ausente
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- TAB: Plano --}}
+                    <div class="tab-pane" id="tab-plano" style="display:none">
+                        @include('atendimento.partials.tab-plano')
+                    </div>
+
                     {{-- TAB: Evolução --}}
-                    <div class="tab-pane active" id="tab-evolucao">
+                    <div class="tab-pane" id="tab-evolucao" style="display:none">
                         <div class="form-group">
                             <div style="display:flex;justify-content:space-between;align-items:center">
                                 <label>Queixa principal</label>
@@ -191,7 +532,7 @@
                         <div class="form-group">
                             <div style="display:flex;justify-content:space-between;align-items:center">
                                 <label>Notas clínicas</label>
-                                @if(!$readOnly)<button type="button" class="care-button is-small is-secondary" style="min-height:28px;padding:0 8px;font-size:.7rem" onclick="openTemplateSelector('notas_clinicas')"><i class="fas fa-paste"></i> Template</button>@endif
+                                @if(!$readOnly)<button type="button" class="care-button is-small is-secondary" style="min-height:28px;padding:0 8px;font-size:.7rem" onclick="openTemplateSelector('notes_clinicas')"><i class="fas fa-paste"></i> Template</button>@endif
                             </div>
                             <textarea name="notas_clinicas" class="care-textarea" rows="3" placeholder="Evolução, condutas, observações" @readonly($readOnly)>{{ old('notas_clinicas',$registro?->notas_clinicas) }}</textarea>
                         </div>
@@ -203,46 +544,51 @@
                         </div>
                     </div>
 
-                    {{-- TAB: Anamnese --}}
-                    <div class="tab-pane" id="tab-anamnese" style="display:none">
-                        @include('atendimento.partials.tab-anamnese')
-                    </div>
-
-                    {{-- TAB: Odontograma --}}
-                    <div class="tab-pane" id="tab-odontograma" style="display:none">
-                        <div class="odontogram-shell">
-                            <div class="odontogram-header">
-                                <span class="section-title" style="margin:0">🦷 Odontograma</span>
-                                <div style="display:flex;gap:12px;align-items:center">
-                                    <label class="decidual-toggle" style="display:flex;align-items:center;gap:6px;font-size:.75rem;font-weight:700;cursor:pointer;background:#f1f5f9;padding:4px 10px;border-radius:20px;color:var(--muted)">
-                                        <input type="checkbox" id="toggleDecidual" style="accent-color:var(--accent)">
-                                        Dentição Decídua
-                                    </label>
-                                    <button type="button" class="care-button is-small is-secondary" id="fullscreenOdontoBtn" title="Tela cheia"><i class="fas fa-expand"></i></button>
-                                </div>
-                            </div>
-                            <div class="odontogram-arch-container permanent-arch">
-                                <div class="odontogram-row upper-arch">@foreach($upperTeeth as $t)<div class="tooth-item {{ $t['tone'] }}" data-tooth="{{ $t['number'] }}" data-tone="{{ $t['tone'] }}"><span class="tooth-dot"></span>@include('atendimento.partials.tooth-svg',['toothNumber'=>$t['number']])<span class="tooth-number">{{ $t['number'] }}</span></div>@endforeach</div>
-                                <div class="odontogram-midline"></div>
-                                <div class="odontogram-row lower-arch">@foreach($lowerTeeth as $t)<div class="tooth-item {{ $t['tone'] }}" data-tooth="{{ $t['number'] }}" data-tone="{{ $t['tone'] }}"><span class="tooth-number">{{ $t['number'] }}</span>@include('atendimento.partials.tooth-svg',['toothNumber'=>$t['number']])<span class="tooth-dot"></span></div>@endforeach</div>
-                            </div>
-                            <div class="odontogram-arch-container deciduous-arch" style="display:none; justify-content:center">
-                                <div class="odontogram-row upper-arch deciduous" style="justify-content:center; gap:20px">@foreach($upperDeciduous as $t)<div class="tooth-item {{ $t['tone'] }}" data-tooth="{{ $t['number'] }}" data-tone="{{ $t['tone'] }}"><span class="tooth-dot"></span>@include('atendimento.partials.tooth-svg',['toothNumber'=>$t['number']])<span class="tooth-number">{{ $t['number'] }}</span></div>@endforeach</div>
-                                <div class="odontogram-midline"></div>
-                                <div class="odontogram-row lower-arch deciduous" style="justify-content:center; gap:20px">@foreach($lowerDeciduous as $t)<div class="tooth-item {{ $t['tone'] }}" data-tooth="{{ $t['number'] }}" data-tone="{{ $t['tone'] }}"><span class="tooth-number">{{ $t['number'] }}</span>@include('atendimento.partials.tooth-svg',['toothNumber'=>$t['number']])<span class="tooth-dot"></span></div>@endforeach</div>
-                            </div>
-                            <div class="record-legend"><span class="legend-observation">Observação</span><span class="legend-treatment">Tratamento</span><span class="legend-in-progress">Em andamento</span><span class="legend-done">Realizado</span><span class="legend-follow-up">Acompanhamento</span><span class="legend-urgent">Urgência</span></div>
-                        </div>
-                    </div>
-
-                    {{-- TAB: Plano --}}
-                    <div class="tab-pane" id="tab-plano" style="display:none">
-                        @include('atendimento.partials.tab-plano')
-                    </div>
-
                     {{-- TAB: Documentos --}}
                     <div class="tab-pane" id="tab-documentos" style="display:none">
                         @include('atendimento.partials.tab-documentos')
+                    </div>
+
+                    {{-- TAB: Financeiro --}}
+                    <div class="tab-pane" id="tab-financeiro" style="display:none">
+                        <div class="financial-tab-container" style="display:grid;grid-template-columns:1fr 1fr;gap:20px;background:#fff;padding:20px;border-radius:18px;border:1px solid rgba(223, 233, 244, 0.8)">
+                            <div style="border-right:1px solid rgba(223, 233, 244, 0.8);padding-right:20px">
+                                <h3 style="font-size:1.1rem;font-weight:700;color:var(--ink);margin-bottom:16px">Resumo Financeiro</h3>
+                                <div style="display:grid;gap:12px">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;background:#f0fdf4;padding:12px 18px;border-radius:12px">
+                                        <span style="font-size:.88rem;color:#166534;font-weight:700">Total Pago</span>
+                                        <strong style="font-size:1.15rem;color:#15803d;margin-left:auto">{{ $financialSummary['paid'] ?? 'R$ 0,00' }}</strong>
+                                    </div>
+                                    <div style="display:flex;justify-content:space-between;align-items:center;background:#fef2f2;padding:12px 18px;border-radius:12px">
+                                        <span style="font-size:.88rem;color:#991b1b;font-weight:700">Pendente</span>
+                                        <strong style="font-size:1.15rem;color:#b91c1c;margin-left:auto">{{ $financialSummary['pending'] ?? 'R$ 0,00' }}</strong>
+                                    </div>
+                                    <div style="display:flex;justify-content:space-between;align-items:center;background:#f8fafc;padding:12px 18px;border-radius:12px;border-top:2px solid #e2e8f0">
+                                        <span style="font-size:.88rem;color:#475569;font-weight:700">Total Geral</span>
+                                        <strong style="font-size:1.15rem;color:#0f172a;margin-left:auto">{{ $financialSummary['total'] ?? 'R$ 0,00' }}</strong>
+                                    </div>
+                                </div>
+                            </div>
+                            <div>
+                                <h3 style="font-size:1.1rem;font-weight:700;color:var(--ink);margin-bottom:16px">Orçamentos do Paciente</h3>
+                                <div style="display:grid;gap:10px">
+                                    @forelse($orcamentos as $orc)
+                                        <div style="border:1px solid rgba(223, 233, 244, 0.8);padding:12px;border-radius:12px;display:flex;justify-content:space-between;align-items:center">
+                                            <div>
+                                                <strong style="display:block;font-size:.88rem">Orçamento #{{ substr($orc->id, 0, 8) }}</strong>
+                                                <span style="font-size:.76rem;color:var(--muted)">Criado em {{ $orc->created_at->format('d/m/Y') }}</span>
+                                            </div>
+                                            <div style="margin-left:auto;text-align:right">
+                                                <strong style="display:block;font-size:.9rem;color:var(--accent-dark)">R$ {{ number_format($orc->valor_total, 2, ',', '.') }}</strong>
+                                                <span class="status-pill {{ $orc->status === 'aprovado' ? 'live' : 'confirmed' }}" style="font-size:.7rem;padding:2px 8px">{{ ucfirst($orc->status) }}</span>
+                                            </div>
+                                        </div>
+                                    @empty
+                                        <div style="color:var(--muted);font-size:.88rem;text-align:center;padding:20px 0">Nenhum orçamento cadastrado para o paciente.</div>
+                                    @endforelse
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     {{-- TAB: Anexos --}}

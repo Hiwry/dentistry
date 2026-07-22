@@ -596,7 +596,13 @@
 
     <header class="prontuario-header">
         <div class="patient-identity">
-            <div class="patient-avatar">{{ $initials($paciente->nome) }}</div>
+            <div class="patient-avatar">
+                @if($paciente->foto_perfil)
+                    <img src="{{ asset('storage/' . $paciente->foto_perfil) }}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">
+                @else
+                    {{ $initials($paciente->nome) }}
+                @endif
+            </div>
             <div class="patient-info">
                 <h1>{{ $paciente->nome }}</h1>
                 <div class="patient-badges">
