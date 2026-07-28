@@ -121,9 +121,14 @@ document.addEventListener('DOMContentLoaded', function() {
         const topPinSlot = itemEl.querySelector('.tooth-top-pin');
         if (topPinSlot) topPinSlot.innerHTML = '';
 
-        // Reset extraído overlay
+        // Reset extraído / ausente overlay
         itemEl.classList.remove('is-extracted');
-        if (tone === 'extracted') {
+        itemEl.classList.remove('is-ausente');
+        const hasAusenteOrExtracao = condicoes && Array.isArray(condicoes) && condicoes.some(c => {
+            const code = (c.codigo || c.code || c.nome || c.label || '').toString().toLowerCase();
+            return code.includes('ausente') || code.includes('extracao') || code.includes('extraido') || code.includes('extraído');
+        });
+        if (tone === 'extracted' || hasAusenteOrExtracao) {
             itemEl.classList.add('is-extracted');
         }
 

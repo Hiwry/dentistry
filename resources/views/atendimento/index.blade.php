@@ -88,6 +88,7 @@
             @endif
         </div>
         <div class="care-toolbar-actions">
+            <button type="button" class="care-button is-secondary" onclick="openModal('sideInfoModal')"><i class="fas fa-chart-pie"></i><span>Resumo & Financeiro</span></button>
             <form action="{{ route('atendimento.index') }}" method="GET" class="appointment-picker">
                 <select name="consulta_id" class="care-input" onchange="this.form.submit()">
                     @forelse($appointmentQueue as $item)<option value="{{ $item['id'] }}" @selected($item['active'])>{{ $item['time'] }} - {{ $item['patient'] }} ({{ $item['state']['label'] }})</option>
@@ -612,11 +613,6 @@
             <article class="care-card card-pad"><div class="empty-state"><strong>Nenhuma consulta disponível</strong><span>Crie um agendamento na agenda.</span><a href="{{ route('agenda.index') }}" class="care-button is-primary" style="justify-self:center;text-decoration:none"><i class="fas fa-calendar-days"></i><span>Ir para agenda</span></a></div></article>
             @endif
         </main>
-
-        {{-- RIGHT SIDEBAR --}}
-        <aside class="care-right">
-            @include('atendimento.partials.sidebar-right')
-        </aside>
     </section>
 </div>
 

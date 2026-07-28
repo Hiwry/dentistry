@@ -22,7 +22,7 @@
 .care-stat-copy strong{display:block;font-size:clamp(1.2rem,2vw,1.95rem);line-height:1.08;letter-spacing:-.05em;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .care-stat-meta{display:inline-flex;align-items:center;gap:7px;font-size:.8rem;font-weight:700;color:var(--muted)}
 .care-stat-meta::before{content:'';width:7px;height:7px;border-radius:999px;background:#d0dbe8}.care-stat-meta.live::before{background:#10b981}.care-stat-meta.alert::before{background:#f97316}
-.care-layout{display:grid;grid-template-columns:274px minmax(0,1fr) 342px;gap:18px;align-items:start;width:100%;max-width:100%}
+.care-layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:18px;align-items:start;width:100%;max-width:100%}
 .care-left,.care-center,.care-right{display:grid;gap:18px;min-width:0}.care-center{width:100%}.care-center > form{display:grid;gap:18px;min-width:0;width:100%}.care-card{overflow:hidden;min-width:0;width:100%}.card-pad{padding:18px}
 .card-title{font-size:1.08rem;letter-spacing:-.03em}.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
 .ghost-icon-button{width:36px;height:36px;border-radius:12px;border:1px solid rgba(214,226,241,0.92);background:#fff;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
@@ -45,8 +45,8 @@
 .alert-item.warning{color:#b45309;background:rgba(251,191,36,0.12);border:1px solid rgba(245,158,11,0.24)}
 .alert-item.danger{color:#dc2626;background:rgba(254,226,226,0.78);border:1px solid rgba(248,113,113,0.26)}
 .alert-item.info{color:#2563eb;background:rgba(219,234,254,0.68);border:1px solid rgba(96,165,250,0.26)}
-.record-card-head{padding:18px 18px 0}
-.record-tabs{display:flex;align-items:center;gap:20px;padding:0 18px;border-bottom:1px solid rgba(223,233,244,0.92);overflow-x:auto}
+.record-card-head{padding:18px 18px 6px}
+.record-tabs{display:flex;align-items:center;gap:18px;padding:6px 18px;border-bottom:1px solid rgba(223,233,244,0.92);overflow-x:auto;scrollbar-width:thin;min-height:48px;}
 .record-tab{position:relative;padding:0 0 12px;color:var(--muted);font-size:.88rem;font-weight:700;white-space:nowrap;cursor:pointer}
 .record-tab.active{color:var(--accent-dark)}.record-tab.active::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:999px;background:var(--accent)}
 .record-body{padding:18px;display:grid;gap:18px;min-width:0;width:100%;overflow:hidden}
@@ -356,11 +356,11 @@
 /* Exams Tab styles */
 .exams-tab-container {
     display: grid;
-    grid-template-columns: 1fr 320px;
-    gap: 18px;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+    gap: 16px;
     align-items: start;
 }
-@media(max-width: 992px) {
+@media(max-width: 1250px) {
     .exams-tab-container {
         grid-template-columns: 1fr;
     }
@@ -914,8 +914,11 @@
 .tooth-item.is-extracted .tooth-extraction-x,
 .tooth-button.extracted .tooth-extraction-x,
 .tooth-item.cond-extracao .tooth-extraction-x,
-.tooth-item.cond-ausente .tooth-extraction-x {
-    display: block;
+.tooth-item.cond-ausente .tooth-extraction-x,
+.tooth-item.is-ausente .tooth-extraction-x,
+.tooth-item.tone-extracted .tooth-extraction-x,
+.tooth-item[data-tone="extracted"] .tooth-extraction-x {
+    display: block !important;
 }
 
 /* Número do Dente */

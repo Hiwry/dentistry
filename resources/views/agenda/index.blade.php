@@ -257,8 +257,8 @@
 
     .agenda-layout {
         display: grid;
-        grid-template-columns: 278px minmax(0, 1fr) 332px;
-        gap: 18px;
+        grid-template-columns: 240px minmax(0, 1fr) 280px;
+        gap: 14px;
         align-items: start;
     }
 
@@ -266,12 +266,12 @@
     .agenda-main,
     .agenda-aside {
         display: grid;
-        gap: 18px;
+        gap: 14px;
         min-width: 0;
     }
 
     .agenda-layout.is-month-view {
-        grid-template-columns: 278px minmax(0, 1fr);
+        grid-template-columns: 240px minmax(0, 1fr);
     }
 
     .agenda-layout.is-month-view .agenda-aside {
@@ -280,13 +280,18 @@
     }
 
     @media (max-width: 1400px) {
+        .agenda-layout {
+            grid-template-columns: 220px minmax(0, 1fr) 250px;
+            gap: 12px;
+        }
+
         .agenda-layout.is-month-view .agenda-aside {
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }
     }
 
     .side-card {
-        padding: 18px;
+        padding: 14px;
     }
 
     .card-header {
@@ -716,19 +721,20 @@
 
     .appointment-card {
         position: absolute;
-        left: 16px;
-        right: 16px;
-        min-height: 54px;
-        padding: 12px 14px 12px 16px;
-        border-radius: 18px;
+        left: 12px;
+        right: 12px;
+        min-height: 52px;
+        padding: 10px 12px;
+        border-radius: 16px;
         border: 1px solid transparent;
-        display: grid;
-        grid-template-columns: 58px minmax(0, 1fr) minmax(120px, auto) auto;
+        display: grid !important;
+        grid-template-columns: 48px minmax(0, 1fr) minmax(0, max-content) auto;
         align-items: center;
-        gap: 14px;
-        box-shadow: 0 8px 18px rgba(80, 112, 150, 0.08);
+        gap: 10px;
+        box-shadow: 0 4px 14px rgba(80, 112, 150, 0.08);
         color: inherit;
         text-decoration: none;
+        overflow: hidden;
     }
 
     .appointment-card.tone-teal {
@@ -807,9 +813,9 @@
     }
     
     .appointment-card.is-overlapping {
-        padding: 8px 10px;
-        grid-template-columns: 44px minmax(0, 1fr) auto;
-        gap: 8px;
+        padding: 6px 8px;
+        grid-template-columns: 40px minmax(0, 1fr) auto;
+        gap: 6px;
         font-size: 0.82rem;
     }
 
@@ -824,13 +830,14 @@
 
     .appointment-card.is-overlapping .appointment-time {
         font-size: 0.8rem;
-        min-width: 38px;
+        min-width: 36px;
     }
 
     .appointment-time {
-        font-size: 0.9rem;
+        font-size: 0.88rem;
         font-weight: 800;
-        min-width: 44px;
+        min-width: 42px;
+        flex-shrink: 0;
     }
 
     .appointment-main {
@@ -838,37 +845,43 @@
         min-width: 0;
         display: grid;
         gap: 2px;
+        overflow: hidden;
     }
 
     .appointment-patient {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
         min-width: 0;
+        overflow: hidden;
     }
 
     .appointment-icon {
-        width: 28px;
-        height: 28px;
-        border-radius: 12px;
+        width: 26px;
+        height: 26px;
+        border-radius: 10px;
         display: grid;
         place-items: center;
         background: rgba(255, 255, 255, 0.7);
-        font-size: 0.88rem;
+        font-size: 0.84rem;
         flex-shrink: 0;
     }
 
-    .appointment-patient strong,
-    .appointment-meta strong {
+    .appointment-patient strong {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        min-width: 0;
     }
 
     .appointment-type {
         color: rgba(22, 53, 102, 0.72);
-        font-size: 0.82rem;
+        font-size: 0.8rem;
         font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
     }
 
     .appointment-meta {
@@ -876,14 +889,19 @@
         font-size: 0.8rem;
         font-weight: 600;
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 140px;
+        min-width: 0;
     }
 
     .appointment-actions {
         display: inline-flex;
         align-items: center;
         justify-content: flex-end;
-        gap: 8px;
+        gap: 6px;
         min-width: 0;
+        flex-shrink: 0;
     }
 
     .confirm-inline-button {
@@ -1183,7 +1201,7 @@
         }
 
         .agenda-layout {
-            grid-template-columns: 250px minmax(0, 1fr);
+            grid-template-columns: 220px minmax(0, 1fr);
         }
 
         .agenda-aside {
@@ -1674,6 +1692,10 @@
         </div>
 
         <div class="toolbar-actions">
+            <button type="button" class="secondary-button" onclick="openModal('agendaResumoModal')">
+                <i class="fas fa-chart-pie"></i>
+                <span>Resumo & Confirmações</span>
+            </button>
             <a href="{{ route('configuracoes.index', ['tab' => 'procedimentos']) }}" class="ghost-button">
                 <i class="fas fa-gear"></i>
                 <span>Configurar agenda</span>
@@ -1850,164 +1872,176 @@
             </article>
         </main>
 
-        <aside class="agenda-aside">
-            <article class="side-card">
-                <div class="card-header">
-                    <div class="card-title">
-                        <i class="fas fa-phone-volume"></i>
-                        <span>Próximas confirmações</span>
+    </section>
+</div>
+
+<!-- Modal Resumo & Confirmações -->
+<div class="modal-overlay" id="agendaResumoModal">
+    <div class="modal-card" style="max-width: 580px; width: 92%;">
+        <div class="modal-head">
+            <h3><i class="fas fa-chart-pie" style="color:var(--accent-dark); margin-right:8px;"></i>Resumo & Confirmações da Agenda</h3>
+            <button type="button" class="btn-close-modal close-modal"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="modal-body" style="padding: 16px;">
+            <aside class="agenda-aside" style="display:grid; gap:16px;">
+                <article class="side-card">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <i class="fas fa-phone-volume"></i>
+                            <span>Próximas confirmações</span>
+                        </div>
+                        <a href="#" class="inline-link">Ver todas</a>
                     </div>
-                    <a href="#" class="inline-link">Ver todas</a>
-                </div>
 
-                <div class="confirmation-list">
-                    @forelse ($upcomingAppointments->take(4) as $appointment)
-                        <div class="confirmation-row">
-                            <div class="confirmation-icon">
-                                <i class="{{ $appointment['reminder']['icon'] }}"></i>
+                    <div class="confirmation-list">
+                        @forelse ($upcomingAppointments->take(4) as $appointment)
+                            <div class="confirmation-row">
+                                <div class="confirmation-icon">
+                                    <i class="{{ $appointment['reminder']['icon'] }}"></i>
+                                </div>
+
+                                <div>
+                                    <div class="confirmation-time">{{ $appointment['start_at']->format('H:i') }}</div>
+                                    <div class="confirmation-name">{{ $appointment['patient_name'] }}</div>
+                                    <div class="confirmation-phone">{{ $appointment['patient_phone'] }}</div>
+                                </div>
+
+                                <div class="confirmation-badge {{ $appointment['status']['key'] }}">
+                                    {{ $appointment['status']['key'] === 'pending' ? $appointment['reminder']['description'] : $appointment['status']['label'] }}
+                                </div>
                             </div>
-
-                            <div>
-                                <div class="confirmation-time">{{ $appointment['start_at']->format('H:i') }}</div>
-                                <div class="confirmation-name">{{ $appointment['patient_name'] }}</div>
-                                <div class="confirmation-phone">{{ $appointment['patient_phone'] }}</div>
+                        @empty
+                            <div class="empty-card">
+                                <strong>Nada pendente nos próximos dias</strong>
+                                Quando houver confirmações para enviar, elas aparecerão aqui.
                             </div>
-
-                            <div class="confirmation-badge {{ $appointment['status']['key'] }}">
-                                {{ $appointment['status']['key'] === 'pending' ? $appointment['reminder']['description'] : $appointment['status']['label'] }}
-                            </div>
-                        </div>
-                    @empty
-                        <div class="empty-card">
-                            <strong>Nada pendente nos próximos dias</strong>
-                            Quando houver confirmações para enviar, elas aparecerão aqui.
-                        </div>
-                    @endforelse
-                </div>
-            </article>
-
-            <article class="side-card">
-                <div class="card-header">
-                    <div class="card-title">
-                        <i class="fas fa-chart-pie"></i>
-                        <span>Resumo do dia</span>
+                        @endforelse
                     </div>
-                </div>
+                </article>
 
-                <div class="summary-grid">
-                    @foreach ($summary as $item)
-                        <div class="summary-item">
-                            <i class="fas {{ $item['icon'] }}"></i>
-                            <strong>{{ $item['value'] }}</strong>
-                            <span>{{ $item['label'] }}</span>
+                <article class="side-card">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <i class="fas fa-chart-pie"></i>
+                            <span>Resumo do dia</span>
                         </div>
-                    @endforeach
-                </div>
-            </article>
+                    </div>
 
-            <article class="side-card">
-                <div class="detail-card-header">
-                    <div class="card-title">
-                        <i class="fas fa-file-waveform"></i>
-                        <span>Detalhes do compromisso</span>
+                    <div class="summary-grid">
+                        @foreach ($summary as $item)
+                            <div class="summary-item">
+                                <i class="fas {{ $item['icon'] }}"></i>
+                                <strong>{{ $item['value'] }}</strong>
+                                <span>{{ $item['label'] }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                </article>
+
+                <article class="side-card">
+                    <div class="detail-card-header">
+                        <div class="card-title">
+                            <i class="fas fa-file-waveform"></i>
+                            <span>Detalhes do compromisso</span>
+                        </div>
+
+                        @if ($selectedAppointment)
+                            <span class="status-pill {{ $selectedAppointment['status']['key'] }}">
+                                <i class="fas {{ $selectedAppointment['status']['icon'] }}"></i>
+                                <span>{{ $selectedAppointment['status']['label'] }}</span>
+                            </span>
+                        @endif
                     </div>
 
                     @if ($selectedAppointment)
-                        <span class="status-pill {{ $selectedAppointment['status']['key'] }}">
-                            <i class="fas {{ $selectedAppointment['status']['icon'] }}"></i>
-                            <span>{{ $selectedAppointment['status']['label'] }}</span>
-                        </span>
+                        <div class="patient-hero">
+                            <div class="patient-avatar {{ $selectedAppointment['dentist_accent'] }}">{{ $selectedAppointment['patient_initials'] }}</div>
+                            <div class="patient-meta">
+                                <strong>{{ $selectedAppointment['patient_name'] }}</strong>
+                                <span>
+                                    <i class="fas fa-phone"></i>
+                                    {{ $selectedAppointment['patient_phone'] }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="detail-grid">
+                            <div class="detail-row">
+                                <i class="fas {{ $selectedAppointment['type_icon'] }}"></i>
+                                <div>
+                                    <span>Tratamento</span>
+                                    {{ $selectedAppointment['type_label'] }}
+                                </div>
+                            </div>
+                            <div class="detail-row">
+                                <i class="fas fa-user-doctor"></i>
+                                <div>
+                                    <span>Dentista responsável</span>
+                                    {{ $selectedAppointment['dentist_name'] }}
+                                </div>
+                            </div>
+                            <div class="detail-row">
+                                <i class="{{ $selectedAppointment['reminder']['icon'] }}"></i>
+                                <div>
+                                    <span>Canal de confirmação</span>
+                                    {{ $selectedAppointment['reminder']['label'] }}
+                                </div>
+                            </div>
+                            <div class="detail-row">
+                                <i class="fas fa-id-card"></i>
+                                <div>
+                                    <span>Cobrança</span>
+                                    {{ $selectedAppointment['insurance'] }}
+                                </div>
+                            </div>
+                            <div class="detail-row">
+                                <i class="fas fa-notes-medical"></i>
+                                <div>
+                                    <span>Observações</span>
+                                    {{ $selectedAppointment['notes'] }}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="detail-actions" style="display: flex; gap: 12px; margin-top: 10px;">
+                            <a href="{{ route('pacientes.index', ['search' => $selectedAppointment['patient_name']]) }}" class="primary-button" style="text-decoration: none; flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;">
+                                <i class="fas fa-folder-open"></i>
+                                <span>Abrir prontuário</span>
+                            </a>
+                            <a href="https://wa.me/55{{ $selectedAppointment['patient_phone_raw'] }}?text={{ urlencode('Olá ' . $selectedAppointment['patient_name'] . ', confirmamos sua consulta na Clínica Dentistry para ' . $selectedAppointment['start_at']->translatedFormat('d/m \à\s H:i') . '.') }}" target="_blank" class="secondary-button" style="text-decoration: none; flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;">
+                                <i class="fas fa-paper-plane"></i>
+                                <span>Enviar lembrete</span>
+                            </a>
+                        </div>
+
+                        <div class="detail-actions-secondary" style="display: flex; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(202, 217, 237, 0.6);">
+                            @if($selectedAppointment['status']['key'] === 'pending')
+                                <form action="{{ route('agenda.update', $selectedAppointment['id']) }}" method="POST" style="flex: 1;">
+                                    @csrf
+                                    @method('PUT')
+                                    <input type="hidden" name="status" value="confirmada">
+                                    <button type="submit" class="ghost-button" style="width: 100%; border-color: #10b981; color: #10b981; padding: 10px;">
+                                        <i class="fas fa-check-circle"></i>
+                                        Confirmar
+                                    </button>
+                                </form>
+                            @endif
+                            
+                            <button type="button" class="ghost-button" style="flex: 1; padding: 10px;" onclick="openRescheduleModal({{ $selectedAppointment['id'] }}, '{{ $selectedAppointment['start_at']->format('Y-m-d\TH:i') }}')">
+                                <i class="fas fa-calendar-day"></i>
+                                Remarcar
+                            </button>
+                        </div>
+                    @else
+                        <div class="empty-card">
+                            <strong>Nenhum compromisso selecionado</strong>
+                            Selecione um dia com consultas para ver os detalhes do paciente e do atendimento.
+                        </div>
                     @endif
-                </div>
-
-                @if ($selectedAppointment)
-                    <div class="patient-hero">
-                        <div class="patient-avatar {{ $selectedAppointment['dentist_accent'] }}">{{ $selectedAppointment['patient_initials'] }}</div>
-                        <div class="patient-meta">
-                            <strong>{{ $selectedAppointment['patient_name'] }}</strong>
-                            <span>
-                                <i class="fas fa-phone"></i>
-                                {{ $selectedAppointment['patient_phone'] }}
-                            </span>
-                        </div>
-                    </div>
-
-                    <div class="detail-grid">
-                        <div class="detail-row">
-                            <i class="fas {{ $selectedAppointment['type_icon'] }}"></i>
-                            <div>
-                                <span>Tratamento</span>
-                                {{ $selectedAppointment['type_label'] }}
-                            </div>
-                        </div>
-                        <div class="detail-row">
-                            <i class="fas fa-user-doctor"></i>
-                            <div>
-                                <span>Dentista responsável</span>
-                                {{ $selectedAppointment['dentist_name'] }}
-                            </div>
-                        </div>
-                        <div class="detail-row">
-                            <i class="{{ $selectedAppointment['reminder']['icon'] }}"></i>
-                            <div>
-                                <span>Canal de confirmação</span>
-                                {{ $selectedAppointment['reminder']['label'] }}
-                            </div>
-                        </div>
-                        <div class="detail-row">
-                            <i class="fas fa-id-card"></i>
-                            <div>
-                                <span>Cobrança</span>
-                                {{ $selectedAppointment['insurance'] }}
-                            </div>
-                        </div>
-                        <div class="detail-row">
-                            <i class="fas fa-notes-medical"></i>
-                            <div>
-                                <span>Observações</span>
-                                {{ $selectedAppointment['notes'] }}
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="detail-actions" style="display: flex; gap: 12px; margin-top: 10px;">
-                        <a href="{{ route('pacientes.index', ['search' => $selectedAppointment['patient_name']]) }}" class="primary-button" style="text-decoration: none; flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;">
-                            <i class="fas fa-folder-open"></i>
-                            <span>Abrir prontuário</span>
-                        </a>
-                        <a href="https://wa.me/55{{ $selectedAppointment['patient_phone_raw'] }}?text={{ urlencode('Olá ' . $selectedAppointment['patient_name'] . ', confirmamos sua consulta na Clínica Dentistry para ' . $selectedAppointment['start_at']->translatedFormat('d/m \à\s H:i') . '.') }}" target="_blank" class="secondary-button" style="text-decoration: none; flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;">
-                            <i class="fas fa-paper-plane"></i>
-                            <span>Enviar lembrete</span>
-                        </a>
-                    </div>
-
-                    <div class="detail-actions-secondary" style="display: flex; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(202, 217, 237, 0.6);">
-                        @if($selectedAppointment['status']['key'] === 'pending')
-                            <form action="{{ route('agenda.update', $selectedAppointment['id']) }}" method="POST" style="flex: 1;">
-                                @csrf
-                                @method('PUT')
-                                <input type="hidden" name="status" value="confirmada">
-                                <button type="submit" class="ghost-button" style="width: 100%; border-color: #10b981; color: #10b981; padding: 10px;">
-                                    <i class="fas fa-check-circle"></i>
-                                    Confirmar
-                                </button>
-                            </form>
-                        @endif
-                        
-                        <button type="button" class="ghost-button" style="flex: 1; padding: 10px;" onclick="openRescheduleModal({{ $selectedAppointment['id'] }}, '{{ $selectedAppointment['start_at']->format('Y-m-d\TH:i') }}')">
-                            <i class="fas fa-calendar-day"></i>
-                            Remarcar
-                        </button>
-                    </div>
-                @else
-                    <div class="empty-card">
-                        <strong>Nenhum compromisso selecionado</strong>
-                        Selecione um dia com consultas para ver os detalhes do paciente e do atendimento.
-                    </div>
-                @endif
-            </article>
-        </aside>
-    </section>
+                </article>
+            </aside>
+        </div>
+    </div>
 </div>
 
 <!-- Modal Novo Agendamento -->

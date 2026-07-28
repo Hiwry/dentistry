@@ -176,3 +176,21 @@
     </div>
 </div>
 
+{{-- Modal de Resumo, Linha do Tempo e Financeiro --}}
+<div class="modal-overlay" id="sideInfoModal">
+    <div class="modal-box" style="max-width: 600px; width: 92%;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom:1px solid #e2e8f0; padding-bottom:12px;">
+            <h3 style="margin:0; font-size:1.15rem; color:var(--ink); display:flex; align-items:center; gap:10px;">
+                <i class="fas fa-chart-pie" style="color:var(--accent-dark)"></i>
+                Resumo, Linha do Tempo & Financeiro
+            </h3>
+            <button type="button" class="ghost-icon-button" onclick="closeModal('sideInfoModal')">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <div style="display:grid; gap:16px;">
+            @include('atendimento.partials.sidebar-right')
+        </div>
+    </div>
+</div>
+

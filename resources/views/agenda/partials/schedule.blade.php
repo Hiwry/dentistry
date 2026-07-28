@@ -83,10 +83,6 @@
                 <div class="appointment-meta">{{ $appointment['dentist_name'] }}</div>
 
                 <div class="appointment-actions">
-                    <span class="status-pill {{ $appointment['status']['key'] }}">
-                        <i class="fas {{ $appointment['status']['icon'] }}"></i>
-                        <span>{{ $appointment['status']['label'] }}</span>
-                    </span>
                     @if($appointment['status']['key'] === 'pending')
                         <form action="{{ route('agenda.update', $appointment['id']) }}" method="POST" style="margin:0;" class="appointment-confirm-form">
                             @csrf
@@ -97,6 +93,11 @@
                                 <span>Confirmar</span>
                             </button>
                         </form>
+                    @else
+                        <span class="status-pill {{ $appointment['status']['key'] }}">
+                            <i class="fas {{ $appointment['status']['icon'] }}"></i>
+                            <span>{{ $appointment['status']['label'] }}</span>
+                        </span>
                     @endif
                     <div class="appointment-menu-container">
                         <button type="button" class="appointment-menu-trigger" onclick="event.preventDefault(); event.stopPropagation(); document.querySelectorAll('.appointment-dropdown.is-active').forEach(d => d !== this.nextElementSibling && d.classList.remove('is-active')); this.nextElementSibling.classList.toggle('is-active');">

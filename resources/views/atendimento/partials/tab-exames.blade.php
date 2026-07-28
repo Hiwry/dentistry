@@ -98,7 +98,7 @@
                     </select>
                 </div>
 
-                <div class="form-row">
+                <div class="form-row" style="grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px;">
                     <div class="form-group">
                         <label>Dente (opcional)</label>
                         <select name="dente_numero" id="examToothDropdown" class="care-input">
@@ -125,14 +125,14 @@
                     </div>
                 </div>
 
-                <div class="form-row">
+                <div class="form-row" style="grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px;">
                     <div class="form-group">
-                        <label>Data de Solicitação *</label>
-                        <input type="date" name="data_solicitacao" class="care-input" value="{{ date('Y-m-d') }}" required>
+                        <label style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Data de Solicitação *</label>
+                        <input type="date" name="data_solicitacao" class="care-input" value="{{ date('Y-m-d') }}" required style="width:100%; box-sizing:border-box;">
                     </div>
                     <div class="form-group">
-                        <label>Data de Realização</label>
-                        <input type="date" name="data_realizacao" class="care-input">
+                        <label style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Data de Realização</label>
+                        <input type="date" name="data_realizacao" class="care-input" style="width:100%; box-sizing:border-box;">
                     </div>
                 </div>
 
@@ -143,7 +143,7 @@
 
                 <div class="form-group">
                     <label>Arquivos do Exame (imagens/PDF, max 15MB)</label>
-                    <input type="file" name="arquivos[]" class="care-input" style="padding:10px" accept="image/*,.pdf" multiple>
+                    <input type="file" name="arquivos[]" class="care-input" style="padding:10px; width:100%; max-width:100%; box-sizing:border-box; overflow:hidden;" accept="image/*,.pdf" multiple>
                 </div>
 
                 <button type="submit" class="care-button is-primary" style="margin-top:8px">
