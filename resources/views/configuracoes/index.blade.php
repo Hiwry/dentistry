@@ -66,11 +66,11 @@
             <button class="cfg-nav-item" data-tab="usuarios"><i class="fas fa-users"></i> Usuários</button>
             <button class="cfg-nav-item" data-tab="permissoes"><i class="fas fa-shield-halved"></i> Permissões</button>
             <button class="cfg-nav-item" data-tab="especialidades"><i class="fas fa-tooth"></i> Especialidades</button>
-            <button class="cfg-nav-item" data-tab="procedimentos"><i class="fas fa-clipboard-list"></i> Consultas e Exames</button>
+            <button class="cfg-nav-item" data-tab="procedimentos"><i class="fas fa-calendar-check"></i> Consultas e Procedimentos</button>
+            <button class="cfg-nav-item" data-tab="exames"><i class="fas fa-x-ray"></i> Tipos de Exames</button>
             <button class="cfg-nav-item" data-tab="doencas"><i class="fas fa-triangle-exclamation"></i> Doenças e Alertas</button>
             <button class="cfg-nav-item" data-tab="medicamentos"><i class="fas fa-pills"></i> Medicamentos</button>
             <button class="cfg-nav-item" data-tab="planos"><i class="fas fa-id-card"></i> Planos</button>
-            <button class="cfg-nav-item" data-tab="convenios"><i class="fas fa-handshake"></i> Convênios</button>
             <button class="cfg-nav-item" data-tab="pagamento"><i class="fas fa-credit-card"></i> Formas de Pagamento</button>
             <button class="cfg-nav-item" data-tab="comunicacao"><i class="fas fa-comment-dots"></i> Comunicação</button>
             <button class="cfg-nav-item" data-tab="templates"><i class="fas fa-file-lines"></i> Templates Clínicos</button>
@@ -209,15 +209,15 @@
                 </div>
             </div>
 
-            {{-- TAB: Procedimentos / Tipos de consulta --}}
+            {{-- TAB: Consultas e Procedimentos --}}
             <div class="cfg-tab-panel" id="tab-procedimentos">
                 <div class="cfg-content">
                     <div class="cfg-section">
-                        <h3>Tipos de Consultas e Exames</h3>
-                        <p class="cfg-desc">Defina as opções que aparecem no select de nova consulta da agenda.</p>
+                        <h3>Tipos de Consultas e Procedimentos</h3>
+                        <p class="cfg-desc">Defina as opções, tempos e valores das consultas e procedimentos que aparecem na agenda e nos orçamentos.</p>
 
                         @if($isAdmin)
-                            <form action="{{ route('consulta-tipos.store') }}" method="POST" class="cfg-type-form">
+                            <form action="{{ route('consulta-tipos.store') }}" method="POST" class="cfg-type-form" style="grid-template-columns: 1.2fr 1fr 110px 130px auto;">
                                 @csrf
                                 <div class="cfg-field">
                                     <label>Nome</label>
@@ -232,8 +232,12 @@
                                     </select>
                                 </div>
                                 <div class="cfg-field">
-                                    <label>Duração padrão</label>
+                                    <label>Duração (min)</label>
                                     <input type="number" name="duracao_padrao_minutos" value="30" min="15" max="240" required>
+                                </div>
+                                <div class="cfg-field">
+                                    <label>Valor (R$)</label>
+                                    <input type="number" name="valor" value="0.00" step="0.01" min="0" required style="font-weight:700; color:#059669;">
                                 </div>
                                 <input type="hidden" name="ativo" value="1">
                                 <button type="submit" class="cfg-logo-btn cfg-type-submit">
@@ -250,15 +254,15 @@
                         <div class="cfg-type-list">
                             @forelse($consultaTipos as $tipo)
                                 <div class="cfg-type-row">
-                                    <form action="{{ route('consulta-tipos.update', $tipo) }}" method="POST" class="cfg-type-edit">
+                                    <form action="{{ route('consulta-tipos.update', $tipo) }}" method="POST" class="cfg-type-edit" style="grid-template-columns: 1.2fr 1fr 100px 120px auto auto;">
                                         @csrf
                                         @method('PUT')
                                         <div class="cfg-field">
-                                            <label>Nome</label>
-                                            <input type="text" name="nome" value="{{ $tipo->nome }}" required @disabled(!$isAdmin)>
+                                            <label style="font-size:0.78rem; color:var(--muted);">Nome</label>
+                                            <input type="text" name="nome" value="{{ $tipo->nome }}" required @disabled(!$isAdmin) style="font-weight:600;">
                                         </div>
                                         <div class="cfg-field">
-                                            <label>Categoria</label>
+                                            <label style="font-size:0.78rem; color:var(--muted);">Categoria</label>
                                             <select name="categoria" required @disabled(!$isAdmin)>
                                                 @foreach($tipoCategorias as $key => $label)
                                                     <option value="{{ $key }}" @selected($tipo->categoria === $key)>{{ $label }}</option>
@@ -266,8 +270,12 @@
                                             </select>
                                         </div>
                                         <div class="cfg-field">
-                                            <label>Duração</label>
+                                            <label style="font-size:0.78rem; color:var(--muted);">Duração</label>
                                             <input type="number" name="duracao_padrao_minutos" value="{{ $tipo->duracao_padrao_minutos }}" min="15" max="240" required @disabled(!$isAdmin)>
+                                        </div>
+                                        <div class="cfg-field">
+                                            <label style="font-size:0.78rem; color:var(--muted);">Valor (R$)</label>
+                                            <input type="number" name="valor" value="{{ number_format($tipo->valor, 2, '.', '') }}" step="0.01" min="0" required @disabled(!$isAdmin) style="font-weight:700; color:#059669;">
                                         </div>
                                         <label class="cfg-type-active">
                                             <input type="hidden" name="ativo" value="0">
@@ -293,87 +301,134 @@
                                 </div>
                             @empty
                                 <div class="cfg-info-box">
-                                    Nenhum tipo cadastrado. Adicione consultas, procedimentos ou exames para liberar o select da agenda.
+                                    Nenhum tipo cadastrado. Adicione consultas ou procedimentos para liberar o select da agenda.
                                 </div>
                             @endforelse
                         </div>
                     </div>
 
-                    {{-- Procedimentos Clínicos (TUSS) --}}
+                    {{-- Tabela de Precificação de Procedimentos Clínicos (TUSS) --}}
                     <div class="cfg-section" style="margin-top: 40px; border-top: 1px solid rgba(221,231,242,.7); padding-top: 30px;">
-                        <h3>Procedimentos Clínicos (TUSS)</h3>
-                        <p class="cfg-desc">Cadastre procedimentos clínicos e seus respectivos códigos TUSS e valores sugeridos.</p>
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:16px; margin-bottom:20px;">
+                            <div>
+                                <h3 style="display:flex; align-items:center; gap:10px; font-size:1.25rem;">
+                                    <span style="width:36px; height:36px; border-radius:10px; background:linear-gradient(135deg, rgba(24,184,190,0.15), rgba(99,102,241,0.15)); display:inline-grid; place-items:center; color:var(--accent-dark);">
+                                        <i class="fas fa-tag"></i>
+                                    </span>
+                                    Precificação de Procedimentos (TUSS)
+                                </h3>
+                                <p class="cfg-desc" style="margin-bottom:0; margin-top:4px;">
+                                    Gerencie a tabela de preços padrão e os códigos TUSS dos procedimentos realizados na clínica.
+                                </p>
+                            </div>
+                            <div style="display:flex; gap:12px; align-items:center;">
+                                <div class="cfg-proc-stats" style="display:flex; gap:12px;">
+                                    <div style="background:rgba(248,251,255,.9); border:1px solid rgba(210,223,240,.8); padding:8px 14px; border-radius:12px; font-size:0.82rem;">
+                                        <span style="color:var(--muted); font-weight:600;">Total de itens:</span>
+                                        <strong style="color:var(--ink); font-size:0.95rem; margin-left:4px;">{{ $procedimentos->count() }}</strong>
+                                    </div>
+                                    @if($procedimentos->count() > 0)
+                                    <div style="background:rgba(248,251,255,.9); border:1px solid rgba(210,223,240,.8); padding:8px 14px; border-radius:12px; font-size:0.82rem;">
+                                        <span style="color:var(--muted); font-weight:600;">Preço médio:</span>
+                                        <strong style="color:#059669; font-size:0.95rem; margin-left:4px;">R$ {{ number_format($procedimentos->avg('valor_sugerido'), 2, ',', '.') }}</strong>
+                                    </div>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
 
+                        {{-- Form de novo procedimento --}}
                         @if($isAdmin)
-                            <form action="{{ route('configuracoes.procedimentos.store') }}" method="POST" class="cfg-type-form">
-                                @csrf
-                                <div class="cfg-field">
-                                    <label>Nome do Procedimento</label>
-                                    <input type="text" name="nome" placeholder="Ex: Restauração de Amálgama" required>
-                                </div>
-                                <div class="cfg-field">
-                                    <label>Código TUSS</label>
-                                    <input type="text" name="codigo_tuss" placeholder="Ex: 81000052">
-                                </div>
-                                <div class="cfg-field">
-                                    <label>Valor Sugerido (R$)</label>
-                                    <input type="number" name="valor_sugerido" value="0.00" step="0.01" min="0" required>
-                                </div>
-                                <button type="submit" class="cfg-logo-btn cfg-type-submit">
-                                    <i class="fas fa-plus"></i> Adicionar
-                                </button>
-                            </form>
+                            <div style="background:linear-gradient(135deg, rgba(248,251,255,.95), rgba(240,246,255,.8)); border:1px solid rgba(210,223,240,.9); border-radius:20px; padding:20px; margin-bottom:24px; box-shadow:0 4px 14px rgba(0,0,0,0.02);">
+                                <h4 style="font-size:0.92rem; font-weight:700; color:var(--ink); margin-bottom:14px; display:flex; align-items:center; gap:8px;">
+                                    <i class="fas fa-plus-circle" style="color:var(--accent);"></i> Cadastrar Novo Procedimento Tabela
+                                </h4>
+                                <form action="{{ route('configuracoes.procedimentos.store') }}" method="POST" class="cfg-type-form" style="margin-bottom:0; background:transparent; border:none; padding:0;">
+                                    @csrf
+                                    <div class="cfg-field">
+                                        <label>Nome do Procedimento</label>
+                                        <input type="text" name="nome" placeholder="Ex: Restauração Resina Fotopolimerizável" required style="box-shadow:0 2px 6px rgba(0,0,0,0.02);">
+                                    </div>
+                                    <div class="cfg-field">
+                                        <label>Código TUSS</label>
+                                        <input type="text" name="codigo_tuss" placeholder="Ex: 81000052" style="box-shadow:0 2px 6px rgba(0,0,0,0.02);">
+                                    </div>
+                                    <div class="cfg-field">
+                                        <label>Valor Sugerido (R$)</label>
+                                        <input type="number" name="valor_sugerido" value="0.00" step="0.01" min="0" required style="box-shadow:0 2px 6px rgba(0,0,0,0.02); font-weight:600;">
+                                    </div>
+                                    <button type="submit" class="cfg-logo-btn cfg-type-submit" style="background:var(--accent); color:#fff; border:none; font-weight:700; box-shadow:0 4px 12px rgba(24,184,190,0.25);">
+                                        <i class="fas fa-plus"></i> Adicionar
+                                    </button>
+                                </form>
+                            </div>
                         @endif
 
-                        <div class="cfg-type-list">
+                        {{-- Barra de filtro/busca local rápida --}}
+                        <div style="margin-bottom:16px; display:flex; gap:12px; align-items:center;">
+                            <div style="position:relative; flex:1;">
+                                <i class="fas fa-search" style="position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:0.88rem;"></i>
+                                <input type="text" id="cfg-proc-search" placeholder="Buscar por nome do procedimento ou código TUSS..." style="width:100%; height:42px; padding-left:38px; padding-right:16px; border-radius:12px; border:1px solid rgba(210,223,240,.9); font-size:0.88rem; outline:none; transition:all 0.2s;" onkeyup="filterProcedimentosTuss(this.value)">
+                            </div>
+                        </div>
+
+                        <div class="cfg-type-list" id="cfg-proc-list">
                             @forelse($procedimentos as $proc)
-                                <div class="cfg-type-row">
-                                    <form action="{{ route('configuracoes.procedimentos.update', $proc) }}" method="POST" class="cfg-type-edit" style="grid-template-columns: 1.4fr 1fr 120px auto;">
+                                <div class="cfg-type-row cfg-proc-item" data-search="{{ strtolower($proc->nome . ' ' . $proc->codigo_tuss) }}">
+                                    <form action="{{ route('configuracoes.procedimentos.update', $proc) }}" method="POST" class="cfg-type-edit" style="grid-template-columns: 1.4fr 1fr 130px auto;">
                                         @csrf
                                         @method('PUT')
                                         <div class="cfg-field">
-                                            <label>Nome</label>
-                                            <input type="text" name="nome" value="{{ $proc->nome }}" required @disabled(!$isAdmin)>
+                                            <label style="font-size:0.78rem; color:var(--muted);">Nome do Procedimento</label>
+                                            <input type="text" name="nome" value="{{ $proc->nome }}" required @disabled(!$isAdmin) style="font-weight:600;">
                                         </div>
                                         <div class="cfg-field">
-                                            <label>Código TUSS</label>
-                                            <input type="text" name="codigo_tuss" value="{{ $proc->codigo_tuss }}" @disabled(!$isAdmin)>
+                                            <label style="font-size:0.78rem; color:var(--muted);">Código TUSS</label>
+                                            <div style="position:relative;">
+                                                <input type="text" name="codigo_tuss" value="{{ $proc->codigo_tuss }}" placeholder="N/A" @disabled(!$isAdmin) style="font-family:monospace; letter-spacing:0.05em;">
+                                            </div>
                                         </div>
                                         <div class="cfg-field">
-                                            <label>Valor Sugerido</label>
-                                            <input type="number" name="valor_sugerido" value="{{ $proc->valor_sugerido }}" step="0.01" min="0" required @disabled(!$isAdmin)>
+                                            <label style="font-size:0.78rem; color:var(--muted);">Valor Tabela (R$)</label>
+                                            <input type="number" name="valor_sugerido" value="{{ number_format($proc->valor_sugerido, 2, '.', '') }}" step="0.01" min="0" required @disabled(!$isAdmin) style="font-weight:700; color:#059669;">
                                         </div>
                                         @if($isAdmin)
-                                            <button type="submit" class="cfg-icon-btn" title="Salvar">
-                                                <i class="fas fa-check"></i>
+                                            <button type="submit" class="cfg-icon-btn" title="Salvar Alteração" style="background:rgba(24,184,190,0.08); color:var(--accent-dark); border-color:rgba(24,184,190,0.3);">
+                                                <i class="fas fa-save"></i>
                                             </button>
                                         @endif
                                     </form>
                                     @if($isAdmin)
-                                        <form action="{{ route('configuracoes.procedimentos.destroy', $proc) }}" method="POST" class="cfg-type-delete" onsubmit="return confirm('Remover este procedimento?')">
+                                        <form action="{{ route('configuracoes.procedimentos.destroy', $proc) }}" method="POST" class="cfg-type-delete" onsubmit="return confirm('Remover este procedimento da precificação?')">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="cfg-icon-btn danger" title="Remover">
-                                                <i class="fas fa-trash"></i>
+                                                <i class="fas fa-trash-alt"></i>
                                             </button>
                                         </form>
                                     @endif
                                 </div>
                             @empty
-                                <div class="cfg-info-box">
-                                    Nenhum procedimento cadastrado.
+                                <div class="cfg-info-box" style="text-align:center; padding:32px 18px;">
+                                    <i class="fas fa-coins" style="font-size:2.2rem; opacity:0.3; margin-bottom:10px; display:block;"></i>
+                                    <strong>Nenhum procedimento cadastrado na tabela de preços.</strong>
+                                    <p style="font-size:0.84rem; margin-top:4px; color:var(--muted);">Adicione procedimentos para agilizar a criação de orçamentos e planos de tratamento.</p>
                                 </div>
                             @endforelse
                         </div>
                     </div>
+                </div>
+            </div>
 
-                    {{-- Tipos de Exames --}}
-                    <div class="cfg-section" style="margin-top: 40px; border-top: 1px solid rgba(221,231,242,.7); padding-top: 30px;">
-                        <h3>Tipos de Exames</h3>
-                        <p class="cfg-desc">Configure os tipos de exames disponíveis para solicitação (Radiografias, etc.).</p>
+            {{-- TAB: Tipos de Exames --}}
+            <div class="cfg-tab-panel" id="tab-exames">
+                <div class="cfg-content">
+                    <div class="cfg-section">
+                        <h3>Tipos e Valores de Exames</h3>
+                        <p class="cfg-desc">Configure os tipos de exames disponíveis para solicitação (Radiografias, Tomografia, etc.) e seus respectivos valores.</p>
 
                         @if($isAdmin)
-                            <form action="{{ route('configuracoes.exames.store') }}" method="POST" class="cfg-type-form" style="grid-template-columns: 1.4fr 1.6fr auto;">
+                            <form action="{{ route('configuracoes.exames.store') }}" method="POST" class="cfg-type-form" style="grid-template-columns: 1.4fr 1.4fr 130px auto;">
                                 @csrf
                                 <div class="cfg-field">
                                     <label>Nome do Exame</label>
@@ -382,6 +437,10 @@
                                 <div class="cfg-field">
                                     <label>Descrição / Instruções</label>
                                     <input type="text" name="descricao" placeholder="Ex: Exame de imagem da arcada dentária completa">
+                                </div>
+                                <div class="cfg-field">
+                                    <label>Valor (R$)</label>
+                                    <input type="number" name="valor" value="0.00" step="0.01" min="0" required style="font-weight:700; color:#059669;">
                                 </div>
                                 <button type="submit" class="cfg-logo-btn cfg-type-submit">
                                     <i class="fas fa-plus"></i> Adicionar
@@ -392,16 +451,20 @@
                         <div class="cfg-type-list">
                             @forelse($exames as $ex)
                                 <div class="cfg-type-row">
-                                    <form action="{{ route('configuracoes.exames.update', $ex) }}" method="POST" class="cfg-type-edit" style="grid-template-columns: 1.4fr 1.6fr auto;">
+                                    <form action="{{ route('configuracoes.exames.update', $ex) }}" method="POST" class="cfg-type-edit" style="grid-template-columns: 1.4fr 1.4fr 130px auto;">
                                         @csrf
                                         @method('PUT')
                                         <div class="cfg-field">
-                                            <label>Nome</label>
-                                            <input type="text" name="nome" value="{{ $ex->nome }}" required @disabled(!$isAdmin)>
+                                            <label style="font-size:0.78rem; color:var(--muted);">Nome do Exame</label>
+                                            <input type="text" name="nome" value="{{ $ex->nome }}" required @disabled(!$isAdmin) style="font-weight:600;">
                                         </div>
                                         <div class="cfg-field">
-                                            <label>Descrição</label>
+                                            <label style="font-size:0.78rem; color:var(--muted);">Descrição</label>
                                             <input type="text" name="descricao" value="{{ $ex->descricao }}" @disabled(!$isAdmin)>
+                                        </div>
+                                        <div class="cfg-field">
+                                            <label style="font-size:0.78rem; color:var(--muted);">Valor (R$)</label>
+                                            <input type="number" name="valor" value="{{ number_format($ex->valor, 2, '.', '') }}" step="0.01" min="0" required @disabled(!$isAdmin) style="font-weight:700; color:#059669;">
                                         </div>
                                         @if($isAdmin)
                                             <button type="submit" class="cfg-icon-btn" title="Salvar">
@@ -1000,7 +1063,7 @@
             </div>
 
             {{-- Generic placeholder tabs --}}
-            @foreach(['permissoes'=>'Permissões','convenios'=>'Convênios','pagamento'=>'Formas de Pagamento','comunicacao'=>'Comunicação','seguranca'=>'Segurança','logs'=>'Logs do Sistema','backup'=>'Backup'] as $tabId=>$tabName)
+            @foreach(['permissoes'=>'Permissões','pagamento'=>'Formas de Pagamento','comunicacao'=>'Comunicação','seguranca'=>'Segurança','logs'=>'Logs do Sistema','backup'=>'Backup'] as $tabId=>$tabName)
             <div class="cfg-tab-panel" id="tab-{{ $tabId }}">
                 <div class="cfg-content">
                     <div class="cfg-section">
@@ -1088,6 +1151,18 @@ function toggleTemplateEdit(id) {
             }
         }
     }
+}
+function filterProcedimentosTuss(query) {
+    const term = (query || '').toLowerCase().trim();
+    const items = document.querySelectorAll('.cfg-proc-item');
+    items.forEach(item => {
+        const searchText = item.getAttribute('data-search') || '';
+        if (!term || searchText.includes(term)) {
+            item.style.display = 'grid';
+        } else {
+            item.style.display = 'none';
+        }
+    });
 }
 
 document.addEventListener('DOMContentLoaded', function(){

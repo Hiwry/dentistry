@@ -25,15 +25,17 @@ class ConfiguracaoExameController extends Controller
                     ->whereNull('deleted_at'),
             ],
             'descricao' => 'nullable|string',
+            'valor' => 'nullable|numeric|min:0',
         ]);
 
         ConfiguracaoExame::create([
             'tenant_id' => $user->tenant_id,
+            'valor' => $validated['valor'] ?? 0.00,
             ...$validated,
         ]);
 
         return redirect()
-            ->route('configuracoes.index', ['tab' => 'procedimentos'])
+            ->route('configuracoes.index', ['tab' => 'exames'])
             ->with('success', 'Tipo de exame cadastrado com sucesso!');
     }
 
@@ -53,12 +55,13 @@ class ConfiguracaoExameController extends Controller
                     ->whereNull('deleted_at'),
             ],
             'descricao' => 'nullable|string',
+            'valor' => 'nullable|numeric|min:0',
         ]);
 
         $exame->update($validated);
 
         return redirect()
-            ->route('configuracoes.index', ['tab' => 'procedimentos'])
+            ->route('configuracoes.index', ['tab' => 'exames'])
             ->with('success', 'Tipo de exame atualizado com sucesso!');
     }
 
@@ -70,7 +73,7 @@ class ConfiguracaoExameController extends Controller
         $exame->delete();
 
         return redirect()
-            ->route('configuracoes.index', ['tab' => 'procedimentos'])
+            ->route('configuracoes.index', ['tab' => 'exames'])
             ->with('success', 'Tipo de exame removido com sucesso!');
     }
 }

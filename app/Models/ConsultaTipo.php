@@ -26,10 +26,12 @@ class ConsultaTipo extends Model
         'chave',
         'categoria',
         'duracao_padrao_minutos',
+        'valor',
         'ativo',
     ];
 
     protected $casts = [
+        'valor' => 'decimal:2',
         'ativo' => 'boolean',
     ];
 

@@ -77,6 +77,7 @@ class ConsultaTipoController extends Controller
             ],
             'categoria' => ['required', Rule::in(array_keys(ConsultaTipo::CATEGORIAS))],
             'duracao_padrao_minutos' => ['required', 'integer', 'min:15', 'max:240'],
+            'valor' => ['required', 'numeric', 'min:0'],
         ]);
     }
 }

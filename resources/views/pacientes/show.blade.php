@@ -410,13 +410,15 @@
         inset: 0;
         background: rgba(22, 53, 102, 0.42);
         backdrop-filter: blur(8px);
-        display: grid;
-        place-items: center;
+        display: flex;
+        align-items: center;
+        justify-content: center;
         z-index: 1000;
         opacity: 0;
         visibility: hidden;
         transition: all 0.3s ease;
         padding: 20px;
+        overflow-y: auto;
     }
 
     .modal-overlay.is-active {
@@ -427,12 +429,24 @@
     .modal-card {
         width: 100%;
         max-width: 580px;
+        max-height: calc(100vh - 40px);
         background: #ffffff;
         border-radius: 32px;
         box-shadow: 0 32px 64px rgba(22, 53, 102, 0.18);
         overflow: hidden;
+        display: flex;
+        flex-direction: column;
         transform: translateY(20px);
         transition: transform 0.4s cubic-bezier(0.23, 1, 0.32, 1);
+        margin: auto;
+    }
+
+    .modal-card > form {
+        display: flex;
+        flex-direction: column;
+        max-height: 100%;
+        overflow: hidden;
+        flex: 1;
     }
 
     .modal-overlay.is-active .modal-card {
@@ -446,6 +460,7 @@
         justify-content: space-between;
         background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
         border-bottom: 1px solid rgba(210, 223, 240, 0.5);
+        flex-shrink: 0;
     }
 
     .modal-head h3 {
@@ -473,6 +488,39 @@
 
     .modal-body {
         padding: 32px;
+        overflow-y: auto;
+        flex: 1;
+    }
+
+    @media (max-width: 640px) {
+        .modal-overlay {
+            padding: 12px;
+        }
+
+        .modal-card {
+            border-radius: 20px;
+            max-height: calc(100vh - 24px);
+        }
+
+        .modal-head {
+            padding: 18px 20px;
+        }
+
+        .modal-body {
+            padding: 20px;
+        }
+
+        .modal-footer {
+            padding: 16px 20px 20px;
+        }
+
+        .form-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .form-group.full {
+            grid-column: span 1;
+        }
     }
 
     .form-grid {

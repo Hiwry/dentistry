@@ -19,6 +19,11 @@ class ConfiguracaoExame extends Model
         'tenant_id',
         'nome',
         'descricao',
+        'valor',
+    ];
+
+    protected $casts = [
+        'valor' => 'decimal:2',
     ];
 
     public function tenant(): BelongsTo
