@@ -171,19 +171,112 @@
             <div class="cfg-tab-panel" id="tab-usuarios">
                 <div class="cfg-content">
                     <div class="cfg-section">
-                        <h3>Gerenciar Usuários</h3>
-                        <p class="cfg-desc">Adicione e gerencie os usuários do sistema</p>
-                        <button class="cfg-logo-btn" style="margin-bottom:20px"><i class="fas fa-plus"></i> Adicionar usuário</button>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
+                            <div>
+                                <h3>Gerenciar Usuários e Doutores</h3>
+                                <p class="cfg-desc" style="margin-bottom:0">Cadastre e gerencie os dentistas, recepcionistas e administradores do sistema</p>
+                            </div>
+                            @if($isAdmin)
+                                <button type="button" class="cfg-logo-btn" onclick="openNewUserModal()"><i class="fas fa-user-plus"></i> Adicionar Usuário</button>
+                            @endif
+                        </div>
+
+                        @if($isAdmin)
+                            {{-- Container/Modal para criar novo usuário --}}
+                            <div id="user-create-form-container" style="display:none; background:linear-gradient(135deg, rgba(248,251,255,.95), rgba(240,246,255,.8)); border:1px solid rgba(210,223,240,.9); border-radius:16px; padding:20px; margin-bottom:24px;">
+                                <h4 style="font-size:1rem; font-weight:700; color:var(--ink); margin-bottom:16px; display:flex; align-items:center; gap:8px;">
+                                    <i class="fas fa-user-plus" style="color:var(--accent)"></i> Novo Usuário / Doutor
+                                </h4>
+                                <form action="{{ route('configuracoes.usuarios.store') }}" method="POST">
+                                    @csrf
+                                    <div class="cfg-form-grid" style="grid-template-columns: 1fr 1fr 1fr 1fr;">
+                                        <div class="cfg-field">
+                                            <label>Nome Completo</label>
+                                            <input type="text" name="name" placeholder="Ex: Dr. Roberto Alves" required>
+                                        </div>
+                                        <div class="cfg-field">
+                                            <label>E-mail (Login)</label>
+                                            <input type="email" name="email" placeholder="doutor@clinica.com" required>
+                                        </div>
+                                        <div class="cfg-field">
+                                            <label>Função / Perfil</label>
+                                            <select name="role" required>
+                                                <option value="dentista">Dentista / Doutor</option>
+                                                <option value="recepcionista">Recepcionista</option>
+                                                <option value="admin">Administrador</option>
+                                            </select>
+                                        </div>
+                                        <div class="cfg-field">
+                                            <label>Senha Inicial</label>
+                                            <input type="password" name="password" placeholder="Mínimo 6 caracteres" required>
+                                        </div>
+                                    </div>
+                                    <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:16px;">
+                                        <button type="button" class="cfg-btn cancel" onclick="closeNewUserModal()">Cancelar</button>
+                                        <button type="submit" class="cfg-btn save"><i class="fas fa-check"></i> Cadastrar Usuário</button>
+                                    </div>
+                                </form>
+                            </div>
+                        @endif
+
                         <table class="rel-table" style="width:100%">
-                            <thead><tr><th>Nome</th><th>E-mail</th><th>Função</th><th>Status</th><th>Ações</th></tr></thead>
+                            <thead>
+                                <tr>
+                                    <th>Nome</th>
+                                    <th>E-mail</th>
+                                    <th>Função</th>
+                                    <th>Status</th>
+                                    @if($isAdmin)
+                                        <th style="text-align:right">Ações</th>
+                                    @endif
+                                </tr>
+                            </thead>
                             <tbody>
                                 @foreach(\App\Models\User::where('tenant_id',$user->tenant_id)->get() as $u)
                                 <tr>
-                                    <td><strong>{{ $u->name }}</strong></td>
+                                    <td>
+                                        <div style="display:flex; align-items:center; gap:10px;">
+                                            <div style="width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg, var(--accent), var(--accent-dark)); color:white; display:grid; place-items:center; font-weight:700; font-size:0.85rem;">
+                                                {{ strtoupper(substr($u->name, 0, 1)) }}
+                                            </div>
+                                            <strong>{{ $u->name }}</strong>
+                                        </div>
+                                    </td>
                                     <td>{{ $u->email }}</td>
-                                    <td>{{ ucfirst($u->role) }}</td>
+                                    <td>
+                                        @if($u->isDentista())
+                                            <span style="background:rgba(24,184,190,0.12); color:var(--accent-dark); padding:4px 10px; border-radius:20px; font-weight:600; font-size:0.8rem;">
+                                                <i class="fas fa-user-md"></i> Dentista
+                                            </span>
+                                        @elseif($u->isAdmin())
+                                            <span style="background:rgba(99,102,241,0.12); color:#4f46e5; padding:4px 10px; border-radius:20px; font-weight:600; font-size:0.8rem;">
+                                                <i class="fas fa-shield-alt"></i> Admin
+                                            </span>
+                                        @else
+                                            <span style="background:rgba(107,114,128,0.12); color:#4b5563; padding:4px 10px; border-radius:20px; font-weight:600; font-size:0.8rem;">
+                                                <i class="fas fa-user"></i> Recepcionista
+                                            </span>
+                                        @endif
+                                    </td>
                                     <td><span class="rel-status green">Ativo</span></td>
-                                    <td><button style="background:none;border:none;color:var(--muted);cursor:pointer"><i class="fas fa-ellipsis-vertical"></i></button></td>
+                                    @if($isAdmin)
+                                        <td style="text-align:right">
+                                            <div style="display:inline-flex; gap:6px;">
+                                                <button type="button" class="cfg-icon-btn" title="Editar Usuário" onclick="openEditUserModal({{ json_encode(['id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'role' => $u->role]) }})">
+                                                    <i class="fas fa-pen"></i>
+                                                </button>
+                                                @if($u->id !== $user->id)
+                                                    <form action="{{ route('configuracoes.usuarios.destroy', $u) }}" method="POST" style="display:inline;" onsubmit="return confirm('Tem certeza que deseja remover este usuário?')">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="cfg-icon-btn danger" title="Remover Usuário">
+                                                            <i class="fas fa-trash-alt"></i>
+                                                        </button>
+                                                    </form>
+                                                @endif
+                                            </div>
+                                        </td>
+                                    @endif
                                 </tr>
                                 @endforeach
                             </tbody>
@@ -191,6 +284,48 @@
                     </div>
                 </div>
             </div>
+
+            @if($isAdmin)
+                {{-- Container para edição de usuário --}}
+                <div id="user-edit-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.5); backdrop-filter:blur(4px); z-index:9999; place-items:center;">
+                    <div style="background:white; border-radius:20px; width:90%; max-width:550px; padding:24px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.1);">
+                        <h4 style="font-size:1.1rem; font-weight:700; color:var(--ink); margin-bottom:16px; display:flex; align-items:center; justify-content:space-between;">
+                            <span><i class="fas fa-user-edit" style="color:var(--accent)"></i> Editar Usuário</span>
+                            <button type="button" onclick="closeEditUserModal()" style="background:none; border:none; color:var(--muted); font-size:1.2rem; cursor:pointer;"><i class="fas fa-times"></i></button>
+                        </h4>
+                        <form id="edit-user-form" action="" method="POST">
+                            @csrf
+                            @method('PUT')
+                            <div class="cfg-form-grid" style="grid-template-columns: 1fr; gap:14px;">
+                                <div class="cfg-field">
+                                    <label>Nome Completo</label>
+                                    <input type="text" id="edit_user_name" name="name" required>
+                                </div>
+                                <div class="cfg-field">
+                                    <label>E-mail (Login)</label>
+                                    <input type="email" id="edit_user_email" name="email" required>
+                                </div>
+                                <div class="cfg-field">
+                                    <label>Função / Perfil</label>
+                                    <select id="edit_user_role" name="role" required>
+                                        <option value="dentista">Dentista / Doutor</option>
+                                        <option value="recepcionista">Recepcionista</option>
+                                        <option value="admin">Administrador</option>
+                                    </select>
+                                </div>
+                                <div class="cfg-field">
+                                    <label>Nova Senha (deixe em branco se não quiser alterar)</label>
+                                    <input type="password" name="password" placeholder="Mínimo 6 caracteres">
+                                </div>
+                            </div>
+                            <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px;">
+                                <button type="button" class="cfg-btn cancel" onclick="closeEditUserModal()">Cancelar</button>
+                                <button type="submit" class="cfg-btn save"><i class="fas fa-save"></i> Salvar Alterações</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            @endif
 
             {{-- TAB: Especialidades --}}
             <div class="cfg-tab-panel" id="tab-especialidades">
@@ -1268,5 +1403,34 @@ document.addEventListener('DOMContentLoaded', function(){
         });
     }
 });
+
+function openNewUserModal() {
+    const container = document.getElementById('user-create-form-container');
+    if (container) {
+        container.style.display = container.style.display === 'none' ? 'block' : 'none';
+    }
+}
+
+function closeNewUserModal() {
+    const container = document.getElementById('user-create-form-container');
+    if (container) container.style.display = 'none';
+}
+
+function openEditUserModal(user) {
+    const modal = document.getElementById('user-edit-modal');
+    const form = document.getElementById('edit-user-form');
+    if (modal && form) {
+        form.action = '/configuracoes/usuarios/' + user.id;
+        document.getElementById('edit_user_name').value = user.name;
+        document.getElementById('edit_user_email').value = user.email;
+        document.getElementById('edit_user_role').value = user.role;
+        modal.style.display = 'grid';
+    }
+}
+
+function closeEditUserModal() {
+    const modal = document.getElementById('user-edit-modal');
+    if (modal) modal.style.display = 'none';
+}
 </script>
 @endpush

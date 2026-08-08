@@ -185,4 +185,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/configuracoes/templates', [TemplateClinicoController::class, 'store'])->name('configuracoes.templates.store');
     Route::put('/configuracoes/templates/{template}', [TemplateClinicoController::class, 'update'])->name('configuracoes.templates.update');
     Route::delete('/configuracoes/templates/{template}', [TemplateClinicoController::class, 'destroy'])->name('configuracoes.templates.destroy');
+
+    // Gestão de Usuários
+    Route::post('/configuracoes/usuarios', [\App\Http\Controllers\Web\UserController::class, 'store'])->name('configuracoes.usuarios.store');
+    Route::put('/configuracoes/usuarios/{user}', [\App\Http\Controllers\Web\UserController::class, 'update'])->name('configuracoes.usuarios.update');
+    Route::delete('/configuracoes/usuarios/{user}', [\App\Http\Controllers\Web\UserController::class, 'destroy'])->name('configuracoes.usuarios.destroy');
 });
