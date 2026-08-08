@@ -651,6 +651,37 @@
             border: 1px solid rgba(24, 184, 190, 0.2);
         }
 
+        /* Mobile Navigation Overlay & Toggle */
+        .mobile-menu-toggle {
+            display: none;
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            border: 1px solid rgba(214, 226, 241, 0.9);
+            background: #ffffff;
+            color: var(--ink);
+            font-size: 1.2rem;
+            cursor: pointer;
+            place-items: center;
+            flex-shrink: 0;
+        }
+
+        .sidebar-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.5);
+            backdrop-filter: blur(4px);
+            z-index: 29;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .sidebar-backdrop.is-active {
+            display: block;
+            opacity: 1;
+        }
+
         @media (max-width: 1220px) {
             .topbar-inner {
                 grid-template-columns: 1fr;
@@ -668,56 +699,77 @@
         }
 
         @media (max-width: 1024px) {
-            .app-shell {
-                flex-direction: column;
+            .mobile-menu-toggle {
+                display: grid;
             }
 
             .sidebar {
-                position: relative;
-                width: 100%;
-                border-right: 0;
-                border-bottom: 1px solid var(--line);
+                position: fixed;
+                top: 0;
+                bottom: 0;
+                left: -280px;
+                width: 270px;
+                z-index: 1000;
+                transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+                overflow-y: auto;
+                box-shadow: 0 0 30px rgba(0,0,0,0.15);
+            }
+
+            .sidebar.is-open {
+                transform: translateX(280px);
             }
 
             .nav-menu {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-columns: 1fr;
             }
 
             .main-panel {
                 margin-left: 0;
+                width: 100%;
+            }
+
+            .topbar {
+                padding: 16px 20px 0;
+            }
+
+            .content-wrapper {
+                padding: 20px;
             }
         }
 
         @media (max-width: 760px) {
             .topbar,
             .content-wrapper {
-                padding-left: 18px;
-                padding-right: 18px;
+                padding-left: 14px;
+                padding-right: 14px;
             }
 
-            .topbar-inner,
-            .topbar-left,
-            .topbar-right {
-                gap: 12px;
+            .topbar-inner {
+                padding: 12px 14px;
             }
 
             .topbar-left,
             .topbar-right {
+                gap: 10px;
                 flex-wrap: wrap;
             }
 
             .profile-text {
                 display: none;
             }
+
+            /* Responsive tables wrapper */
+            .rel-table, .cfg-table {
+                display: block;
+                width: 100%;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+            }
         }
 
         @media (max-width: 620px) {
-            .nav-menu {
-                grid-template-columns: 1fr;
-            }
-
             .topbar {
-                padding-top: 16px;
+                padding-top: 12px;
             }
 
             .clinic-chip,
@@ -768,8 +820,9 @@
     @stack('styles')
 </head>
 <body>
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
     <div class="app-shell">
-        <aside class="sidebar">
+        <aside class="sidebar" id="appSidebar">
             <a href="{{ route('dashboard') }}" class="brand">
                 <span class="tooth-brand" aria-hidden="true">
                     <svg viewBox="0 0 64 64" fill="none">
@@ -850,6 +903,9 @@
             <header class="topbar">
                 <div class="topbar-inner">
                     <div class="topbar-left">
+                        <button type="button" class="mobile-menu-toggle" id="mobileMenuToggle" aria-label="Abrir menu">
+                            <i class="fas fa-bars"></i>
+                        </button>
                         <h1 class="page-title">@yield('page-title', 'Painel')</h1>
 
                         <div class="dropdown-wrapper">
@@ -989,6 +1045,29 @@
                     });
                 }
             });
+
+            // Mobile Sidebar Drawer Toggle
+            const mobileMenuBtn = document.getElementById('mobileMenuToggle');
+            const sidebar = document.getElementById('appSidebar');
+            const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+
+            function toggleSidebar() {
+                if (sidebar && sidebarBackdrop) {
+                    sidebar.classList.toggle('is-open');
+                    sidebarBackdrop.classList.toggle('is-active');
+                }
+            }
+
+            if (mobileMenuBtn) {
+                mobileMenuBtn.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    toggleSidebar();
+                });
+            }
+
+            if (sidebarBackdrop) {
+                sidebarBackdrop.addEventListener('click', toggleSidebar);
+            }
 
             // Close on click outside
             document.addEventListener('click', function() {
