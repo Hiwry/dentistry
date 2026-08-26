@@ -77,13 +77,23 @@ Route::middleware('auth')->group(function () {
         return view('dashboard');
     })->name('dashboard');
 
-    // Pacientes
+    // Pacientes & Prontuários
     Route::get('/pacientes/search', [PacienteController::class, 'search'])->name('pacientes.search');
     Route::get('/pacientes', [PacienteController::class, 'index'])->name('pacientes.index');
     Route::post('/pacientes', [PacienteController::class, 'store'])->name('pacientes.store');
+    Route::post('/pacientes/import', [PacienteController::class, 'import'])->name('pacientes.import');
     Route::get('/pacientes/{paciente}', [PacienteController::class, 'show'])->name('pacientes.show')->middleware('audit.prontuario');
+    Route::post('/pacientes/{paciente}/evolucao', [PacienteController::class, 'storeEvolucao'])->name('pacientes.evolucao.store');
     Route::put('/pacientes/{paciente}', [PacienteController::class, 'update'])->name('pacientes.update');
     Route::delete('/pacientes/{paciente}', [PacienteController::class, 'destroy'])->name('pacientes.destroy');
+
+    // Aliases e Rotas Diretas de Prontuário
+    Route::get('/paciente/{paciente}', [PacienteController::class, 'show'])->name('paciente.show')->middleware('audit.prontuario');
+    Route::get('/pacientes/{paciente}/prontuario', [PacienteController::class, 'show'])->name('pacientes.prontuario')->middleware('audit.prontuario');
+    Route::get('/prontuario/{paciente}', [PacienteController::class, 'show'])->name('prontuario.show')->middleware('audit.prontuario');
+    Route::get('/prontuarios/{paciente}', [PacienteController::class, 'show'])->name('prontuarios.show')->middleware('audit.prontuario');
+    Route::get('/prontuario', fn () => redirect()->route('pacientes.index'))->name('prontuario.index');
+    Route::get('/prontuarios', fn () => redirect()->route('pacientes.index'))->name('prontuarios.index');
 
     // Agenda
     Route::get('/agenda', [\App\Http\Controllers\Web\AgendaController::class, 'index'])->name('agenda.index');
@@ -128,8 +138,21 @@ Route::middleware('auth')->group(function () {
     Route::post('/atendimento/paciente-medicamento/adicionar', [AtendimentoController::class, 'adicionarMedicamentoPaciente'])->name('atendimento.paciente-medicamento.store');
     Route::delete('/atendimento/paciente-medicamento/{medicamento}/remover', [AtendimentoController::class, 'removerMedicamentoPaciente'])->name('atendimento.paciente-medicamento.destroy');
 
-    Route::get('/prontuarios/{prontuario}/odontograma', function (Prontuario $prontuario) {
-        abort_unless($prontuario->tenant_id === Auth::user()->tenant_id, 404);
+    Route::get('/prontuarios/{prontuario}/odontograma', function ($id) {
+        $tenantId = Auth::user()->tenant_id;
+        $prontuario = Prontuario::where('tenant_id', $tenantId)->find($id);
+
+        if (!$prontuario) {
+            $paciente = \App\Models\Paciente::where('tenant_id', $tenantId)->find($id);
+            if ($paciente) {
+                $prontuario = Prontuario::firstOrCreate(
+                    ['tenant_id' => $tenantId, 'paciente_id' => $paciente->id],
+                    ['dentes' => []]
+                );
+            }
+        }
+
+        abort_unless($prontuario && $prontuario->tenant_id === $tenantId, 404);
 
         $prontuario->load(['paciente.anamnese']);
 

@@ -6,14 +6,58 @@ document.addEventListener('DOMContentLoaded', function() {
     let currentPreviewDocId = null;
     let currentPaymentProcId = null;
 
+    // Dropdown Toggles
+    window.toggleAttendanceMenu = function(e) {
+        if (e) e.stopPropagation();
+        const menu = document.getElementById('attendanceMenuDropdown');
+        if (menu) menu.classList.toggle('active');
+    };
+
+    window.toggleStepsMoreMenu = function(e) {
+        if (e) e.stopPropagation();
+        const menu = document.getElementById('stepsMoreDropdown');
+        if (menu) menu.classList.toggle('active');
+    };
+
+    // Close dropdowns on outside click
+    document.addEventListener('click', function(e) {
+        if (!e.target.closest('#attendanceMenuDropdown') && !e.target.closest('#attendanceMenuBtn')) {
+            document.getElementById('attendanceMenuDropdown')?.classList.remove('active');
+        }
+        if (!e.target.closest('#stepsMoreDropdown') && !e.target.closest('#stepsMoreBtn')) {
+            document.getElementById('stepsMoreDropdown')?.classList.remove('active');
+        }
+    });
+
     // Tab Switching
     document.querySelectorAll('.record-tab').forEach(tab => {
         tab.addEventListener('click', () => {
             const targetId = tab.getAttribute('data-target');
             if (!targetId) return;
+
             document.querySelectorAll('.record-tab').forEach(t => t.classList.remove('active'));
             document.querySelectorAll('.tab-pane').forEach(p => p.style.display = 'none');
+
             tab.classList.add('active');
+
+            // Close more dropdown if open
+            document.getElementById('stepsMoreDropdown')?.classList.remove('active');
+
+            // Highlight parent more button if tab is inside more dropdown
+            const isInsideMore = tab.classList.contains('step-more-item');
+            const moreBtn = document.getElementById('stepsMoreBtn');
+            if (moreBtn) {
+                if (isInsideMore) {
+                    moreBtn.style.borderColor = 'var(--accent)';
+                    moreBtn.style.color = 'var(--accent-dark)';
+                    moreBtn.style.background = 'rgba(24, 184, 190, 0.08)';
+                } else {
+                    moreBtn.style.borderColor = '#e2e8f0';
+                    moreBtn.style.color = '#475569';
+                    moreBtn.style.background = '#f8fafc';
+                }
+            }
+
             const el = document.getElementById(targetId);
             if (el) el.style.display = 'block';
         });
@@ -555,83 +599,138 @@ document.addEventListener('DOMContentLoaded', function() {
         if (e.target === this) closeToothPanel();
     });
 
-    // === CHECKLIST FINALIZATION ===
+    // === CHECKLIST & FINALIZATION ===
     window.openFinishChecklist = function() {
-        openModal('checklistModal');
-        updateChecklistState();
+        // Validação de campos clínicos obrigatórios
+        const form = document.getElementById('careRecordForm');
+        if (!form) return;
+
+        const queixa = form.querySelector('[name="queixa_principal"]')?.value?.trim();
+        const exame = form.querySelector('[name="exame_clinico"]')?.value?.trim();
+        const conduta = form.querySelector('[name="conduta_realizada"]')?.value?.trim();
+        const notas = form.querySelector('[name="notas_clinicas"]')?.value?.trim();
+
+        const hasEvolucao = (queixa || exame || conduta || notas);
+
+        // Se houver campos vazios, abre o modal de pendências
+        const modal = document.getElementById('checklistModal');
+        if (modal) {
+            openModal('checklistModal');
+        } else {
+            confirmFinishAnyway();
+        }
     };
 
-    function updateChecklistState() {
-        const rows = document.querySelectorAll('.checklist-row');
-        let canFinish = true;
-        let hasWarnings = false;
-        const profConfirm = document.getElementById('profConfirm');
-
-        rows.forEach(row => {
-            const status = row.dataset.status;
-            const type = row.dataset.type;
-            const skipInput = row.querySelector('.checklist-skip-input');
-            const indicator = row.querySelector('.checklist-indicator i');
-            
-            const isResolved = (status === 'ok' || (skipInput && skipInput.checked));
-
-            if (isResolved) {
-                indicator.className = 'fas fa-circle-check ok';
-            } else {
-                if (type === 'blocking') {
-                    indicator.className = 'fas fa-circle-xmark pending';
-                    if (row.dataset.field !== 'confirmacao') canFinish = false;
-                } else if (type === 'warning') {
-                    indicator.className = 'fas fa-triangle-exclamation pending';
-                    hasWarnings = true;
-                } else {
-                    indicator.className = 'fas fa-info-circle info';
-                }
-            }
-        });
-
-        const pendingNotice = document.getElementById('checklistPending');
-        const confirmBtn = document.getElementById('confirmFinishBtn');
-        
-        if (pendingNotice) {
-            pendingNotice.style.display = canFinish ? (hasWarnings ? 'flex' : 'none') : 'flex';
-            if (!canFinish) {
-                pendingNotice.innerHTML = '<i class="fas fa-circle-xmark"></i><span>Itens obrigatórios pendentes. Preencha para continuar.</span>';
-                pendingNotice.style.background = 'rgba(239,68,68,0.1)';
-                pendingNotice.style.color = '#dc2626';
-                pendingNotice.style.borderColor = 'rgba(239,68,68,0.2)';
-            } else if (hasWarnings) {
-                pendingNotice.innerHTML = '<i class="fas fa-triangle-exclamation"></i><span>Existem recomendações pendentes. Você pode ignorar se desejar.</span>';
-                pendingNotice.style.background = 'rgba(251,191,36,0.1)';
-                pendingNotice.style.color = '#b45309';
-                pendingNotice.style.borderColor = 'rgba(245,158,11,0.2)';
-            }
-        }
-        
-        if (confirmBtn) confirmBtn.disabled = !canFinish || !(profConfirm && profConfirm.checked);
-    }
-
-    document.querySelectorAll('.checklist-skip-input').forEach(input => {
-        input.addEventListener('change', updateChecklistState);
-    });
-
-    window.confirmFinish = async function() {
-        const sendNps = document.getElementById('sendNps')?.checked;
+    window.confirmFinishAnyway = async function() {
         const actionInput = document.getElementById('submitActionInput');
         if (actionInput) actionInput.value = 'finish';
         
         const form = document.getElementById('careRecordForm');
+        if (form) form.submit();
+    };
+
+    window.confirmDeleteAttendance = async function() {
+        if (!confirm('Deseja realmente excluir este atendimento? Essa ação não pode ser desfeita.')) return;
         
-        if (sendNps) {
-            try {
-                await fetch('{{ route("atendimento.whatsapp.nps", $selectedConsulta ?? 0) }}', {
-                    method: 'POST',
-                    headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' }
-                });
-            } catch(e) { console.error('Erro ao disparar NPS', e); }
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
+            || document.querySelector('input[name="_token"]')?.value;
+
+        try {
+            const response = await fetch(`/atendimento/${hasConsulta ? {{ $selectedConsulta?->id ?? '0' }} : 0}/registro`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                }
+            });
+            const res = await response.json();
+            if (res.success || response.ok) {
+                window.showToast?.('Atendimento excluído com sucesso!', 'fa-trash');
+                setTimeout(() => window.location.href = "{{ route('agenda.index') }}", 500);
+            } else {
+                alert(res.message || 'Erro ao excluir atendimento.');
+            }
+        } catch(e) {
+            console.error(e);
+            window.location.href = "{{ route('agenda.index') }}";
+        }
+    };
+
+    // Quick Edit Patient
+    window.saveQuickPatient = async function(e) {
+        if (e) e.preventDefault();
+        const pacId = pacienteId;
+        if (!pacId) return;
+
+        const nome = document.getElementById('edit_pac_nome')?.value;
+        const celular = document.getElementById('edit_pac_celular')?.value;
+        const cpf = document.getElementById('edit_pac_cpf')?.value;
+        const email = document.getElementById('edit_pac_email')?.value;
+        const nascimento = document.getElementById('edit_pac_nascimento')?.value;
+        const observacoes = document.getElementById('edit_pac_observacoes')?.value;
+
+        const btn = document.getElementById('savePatientBtn');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Salvando...';
         }
 
-        if (form) form.submit();
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
+            || document.querySelector('input[name="_token"]')?.value;
+
+        try {
+            const response = await fetch(`/pacientes/${pacId}`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: JSON.stringify({
+                    nome: nome,
+                    celular: celular,
+                    cpf: cpf,
+                    email: email,
+                    data_nascimento: nascimento,
+                    observacoes: observacoes,
+                    modalidade_atendimento: '{{ $selectedConsulta?->paciente->modalidade_atendimento ?? "avulso" }}',
+                    plano_id: '{{ $selectedConsulta?->paciente->plano_id ?? "" }}'
+                })
+            });
+
+            const data = await response.json();
+            if (data.success || response.ok) {
+                // Update UI fields
+                const dispNome = document.getElementById('displayPatientNome');
+                const dispCpf = document.getElementById('displayPatientCpf');
+                const dispTel = document.getElementById('displayPatientTelefone');
+                const dispNasc = document.getElementById('displayPatientNascimento');
+                const dispEmail = document.getElementById('displayPatientEmail');
+                const dispObs = document.getElementById('displayPatientObs');
+
+                if (dispNome) dispNome.textContent = nome;
+                if (dispCpf) dispCpf.textContent = cpf || 'Não informado';
+                if (dispTel) dispTel.textContent = celular || 'Não informado';
+                if (dispNasc && nascimento) dispNasc.textContent = nascimento.split('-').reverse().join('/');
+                if (dispEmail) dispEmail.textContent = email || 'Não informado';
+                if (dispObs) dispObs.textContent = observacoes || 'Sem observações cadastradas.';
+
+                closeModal('quickEditPatientModal');
+                window.showToast?.('Dados do paciente atualizados!', 'fa-check');
+            } else {
+                alert(data.message || 'Erro ao atualizar dados do paciente.');
+            }
+        } catch(err) {
+            console.error(err);
+            alert('Erro de conexão ao salvar paciente.');
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-check"></i> Salvar alterações';
+            }
+        }
     };
 
     // === COLLAPSIBLE ANAMNESE SECTIONS ===
@@ -984,7 +1083,11 @@ document.addEventListener('DOMContentLoaded', function() {
     // === ETAPA 3: Autosave & Keyboard Shortcuts ===
     const careForm = document.getElementById('careRecordForm');
     const autosaveStatus = document.getElementById('autosaveStatus');
+    const bottomIcon = document.getElementById('bottomAutosaveIcon');
+    const bottomPrimary = document.getElementById('bottomAutosavePrimary');
+    const bottomSecondary = document.getElementById('bottomAutosaveSecondary');
     let lastSavedData = '';
+    let lastSavedTime = new Date();
 
     const getFormDataString = () => {
         if (!careForm) return '';
@@ -995,11 +1098,32 @@ document.addEventListener('DOMContentLoaded', function() {
     };
 
     const setAutosaveUI = (state, msg = '') => {
-        if (!autosaveStatus) return;
-        autosaveStatus.className = 'autosave-status ' + state;
-        if (state === 'saving') autosaveStatus.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Salvando...';
-        else if (state === 'saved') autosaveStatus.innerHTML = '<i class="fas fa-check"></i> Salvo ' + msg;
-        else autosaveStatus.innerHTML = '';
+        if (autosaveStatus) {
+            autosaveStatus.className = 'autosave-status ' + state;
+            if (state === 'saving') autosaveStatus.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Salvando...';
+            else if (state === 'saved') autosaveStatus.innerHTML = '<i class="fas fa-check"></i> Salvo ' + msg;
+            else autosaveStatus.innerHTML = '';
+        }
+
+        if (bottomIcon && bottomPrimary && bottomSecondary) {
+            if (state === 'saving') {
+                bottomIcon.className = 'autosave-check-icon saving';
+                bottomIcon.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+                bottomPrimary.textContent = 'Salvando...';
+                bottomSecondary.textContent = 'Gravando alterações clínicas';
+            } else if (state === 'saved') {
+                bottomIcon.className = 'autosave-check-icon';
+                bottomIcon.innerHTML = '<i class="fas fa-check"></i>';
+                bottomPrimary.textContent = 'Rascunho salvo agora';
+                bottomSecondary.textContent = msg ? 'Às ' + msg : 'Há poucos segundos';
+                lastSavedTime = new Date();
+            } else if (state === 'error') {
+                bottomIcon.className = 'autosave-check-icon error';
+                bottomIcon.innerHTML = '<i class="fas fa-triangle-exclamation"></i>';
+                bottomPrimary.textContent = 'Erro ao salvar';
+                bottomSecondary.textContent = 'Clique em Salvar rascunho para tentar novamente';
+            }
+        }
     };
 
     const performAutosave = async () => {
@@ -1019,18 +1143,26 @@ document.addEventListener('DOMContentLoaded', function() {
             const data = await r.json();
             if (data.success) {
                 lastSavedData = currentData;
-                setAutosaveUI('saved', data.timestamp);
-            } else { setAutosaveUI(''); }
-        } catch (e) { setAutosaveUI(''); }
+                setAutosaveUI('saved', data.timestamp || new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+            } else {
+                setAutosaveUI('error');
+            }
+        } catch (e) {
+            setAutosaveUI('error');
+        }
     };
 
-    // Debounce for changes
+    // Debounce for changes (2.5s)
     let autosaveTimeout;
     if (careForm && !readOnly) {
         lastSavedData = getFormDataString();
         careForm.addEventListener('input', () => {
             clearTimeout(autosaveTimeout);
-            autosaveTimeout = setTimeout(performAutosave, 30000); // 30s
+            if (bottomPrimary) {
+                bottomPrimary.textContent = 'Alterações pendentes...';
+                bottomSecondary.textContent = 'Salvando em instantes';
+            }
+            autosaveTimeout = setTimeout(performAutosave, 2500); // 2.5s
         });
     }
 

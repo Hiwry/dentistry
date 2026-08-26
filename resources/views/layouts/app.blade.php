@@ -270,13 +270,36 @@
         }
 
         .logout-form {
-            margin-top: 2px;
+            margin-top: auto;
+            padding-top: 12px;
         }
 
         .logout-button {
-            background: #eff5fb;
-            color: var(--muted);
-            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            background: rgba(255, 255, 255, 0.7);
+            color: #64748b;
+            font-weight: 600;
+            font-size: 0.92rem;
+            border: 1px solid rgba(226, 232, 240, 0.8);
+            border-radius: 14px;
+            padding: 12px 16px;
+            cursor: pointer;
+            transition: all 0.18s ease;
+        }
+
+        .logout-button:hover {
+            background: #ffffff;
+            color: #e11d48;
+            border-color: rgba(225, 29, 72, 0.2);
+            box-shadow: 0 4px 12px rgba(225, 29, 72, 0.06);
+            transform: translateY(-1px);
+        }
+
+        .logout-button i {
+            font-size: 0.95rem;
         }
 
         .main-panel {
@@ -870,32 +893,12 @@
 
             <div class="sidebar-spacer"></div>
 
-            <section class="promo-card">
-                <div class="promo-badge">
-                    <i class="fas fa-shield-heart"></i>
-                    <span>Novidade</span>
-                </div>
-                <div class="promo-title">Envie lembretes automáticos por WhatsApp e reduza faltas em até 35%.</div>
-                <div class="promo-text">Automatize confirmações, recupere pacientes e mantenha a agenda mais previsível.</div>
-                <button type="button" class="promo-button">Conhecer recurso</button>
-            </section>
-
-            <a href="#" class="support-card">
-                <div style="display: flex; align-items: center; gap: 12px;">
-                    <div class="support-icon">
-                        <i class="fas fa-headset"></i>
-                    </div>
-                    <div>
-                        <strong>Suporte</strong>
-                        <span>Estamos aqui para ajudar</span>
-                    </div>
-                </div>
-                <i class="fas fa-chevron-right" style="font-size: 0.82rem; color: var(--muted);"></i>
-            </a>
-
             <form method="POST" action="{{ route('logout') }}" class="logout-form">
                 @csrf
-                <button type="submit" class="logout-button">Sair do sistema</button>
+                <button type="submit" class="logout-button">
+                    <i class="fas fa-arrow-right-from-bracket"></i>
+                    <span>Sair do sistema</span>
+                </button>
             </form>
         </aside>
 
@@ -903,43 +906,47 @@
             <header class="topbar">
                 <div class="topbar-inner">
                     <div class="topbar-left">
-                        <button type="button" class="mobile-menu-toggle" id="mobileMenuToggle" aria-label="Abrir menu">
-                            <i class="fas fa-bars"></i>
-                        </button>
-                        <h1 class="page-title">@yield('page-title', 'Painel')</h1>
+                        @hasSection('topbar-left')
+                            @yield('topbar-left')
+                        @else
+                            <button type="button" class="mobile-menu-toggle" id="mobileMenuToggle" aria-label="Abrir menu">
+                                <i class="fas fa-bars"></i>
+                            </button>
+                            <h1 class="page-title">@yield('page-title', 'Painel')</h1>
 
-                        <div class="dropdown-wrapper">
-                            <div class="clinic-chip" id="clinicSwitcherTrigger">
-                                <i class="fas fa-briefcase-medical"></i>
-                                <span class="clinic-name">{{ $clinicName }}</span>
-                                <i class="fas fa-chevron-down" style="font-size: 0.72rem; color: var(--muted);"></i>
+                            <div class="dropdown-wrapper">
+                                <div class="clinic-chip" id="clinicSwitcherTrigger">
+                                    <i class="fas fa-briefcase-medical"></i>
+                                    <span class="clinic-name">{{ $clinicName }}</span>
+                                    <i class="fas fa-chevron-down" style="font-size: 0.72rem; color: var(--muted);"></i>
+                                </div>
+                                <div class="dropdown-menu is-left" id="clinicSwitcherMenu">
+                                    <div class="dropdown-header">
+                                        <h4>Minhas Clínicas</h4>
+                                        <p>Selecione a unidade de atendimento</p>
+                                    </div>
+                                    <div class="clinic-switcher-item is-active">
+                                        <div style="display: flex; align-items: center; gap: 10px;">
+                                            <i class="fas fa-hospital" style="color: var(--accent);"></i>
+                                            <span style="font-weight: 700; font-size: 0.9rem;">{{ $clinicName }}</span>
+                                        </div>
+                                        <i class="fas fa-check-circle" style="color: var(--accent);"></i>
+                                    </div>
+                                    <div class="clinic-switcher-item">
+                                        <div style="display: flex; align-items: center; gap: 10px;">
+                                            <i class="fas fa-hospital" style="color: var(--muted);"></i>
+                                            <span style="font-weight: 600; font-size: 0.9rem;">Unidade Sul</span>
+                                        </div>
+                                    </div>
+                                    <div class="clinic-switcher-item">
+                                        <div style="display: flex; align-items: center; gap: 10px;">
+                                            <i class="fas fa-hospital" style="color: var(--muted);"></i>
+                                            <span style="font-weight: 600; font-size: 0.9rem;">Unidade Norte</span>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="dropdown-menu is-left" id="clinicSwitcherMenu">
-                                <div class="dropdown-header">
-                                    <h4>Minhas Clínicas</h4>
-                                    <p>Selecione a unidade de atendimento</p>
-                                </div>
-                                <div class="clinic-switcher-item is-active">
-                                    <div style="display: flex; align-items: center; gap: 10px;">
-                                        <i class="fas fa-hospital" style="color: var(--accent);"></i>
-                                        <span style="font-weight: 700; font-size: 0.9rem;">{{ $clinicName }}</span>
-                                    </div>
-                                    <i class="fas fa-check-circle" style="color: var(--accent);"></i>
-                                </div>
-                                <div class="clinic-switcher-item">
-                                    <div style="display: flex; align-items: center; gap: 10px;">
-                                        <i class="fas fa-hospital" style="color: var(--muted);"></i>
-                                        <span style="font-weight: 600; font-size: 0.9rem;">Unidade Sul</span>
-                                    </div>
-                                </div>
-                                <div class="clinic-switcher-item">
-                                    <div style="display: flex; align-items: center; gap: 10px;">
-                                        <i class="fas fa-hospital" style="color: var(--muted);"></i>
-                                        <span style="font-weight: 600; font-size: 0.9rem;">Unidade Norte</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
+                        @endif
                     </div>
 
                     <form action="{{ route('pacientes.index') }}" method="GET" class="search-panel">

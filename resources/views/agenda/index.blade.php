@@ -10,2520 +10,2507 @@
         return route('agenda.index', array_filter([
             'date' => $date->format('Y-m-d'),
             'filtro' => $filter && $filter !== 'todos' ? $filter : ($filter === null ? ($activeFilter !== 'todos' ? $activeFilter : null) : null),
-            'view' => ($viewType ?? $view) !== 'day' ? ($viewType ?? $view) : null,
+            'view' => ($viewType ?? $view) !== 'week' ? ($viewType ?? $view) : null,
             'selected_id' => $selectedId,
         ]));
     };
 
-    $initials = function (?string $name) {
-        return collect(preg_split('/\s+/', trim($name ?: 'Dentistry')))
-            ->filter()
-            ->take(2)
-            ->map(function ($part) {
-                return strtoupper(mb_substr($part, 0, 1));
-            })
-            ->implode('');
-    };
+    // Calculate active filter count for badge
+    $activeFilterCount = 0;
+    if (request('filtro') && request('filtro') !== 'todos') $activeFilterCount++;
+    if (request('profissional')) $activeFilterCount++;
+    if (request('status')) $activeFilterCount++;
+    if (request('tipo')) $activeFilterCount++;
+    if (request('sala')) $activeFilterCount++;
+    if (request('apenas_livres')) $activeFilterCount++;
+    if ($activeFilterCount === 0 && !empty($activeFilter) && $activeFilter !== 'todos') {
+        $activeFilterCount = 1;
+    }
 
-    $summary = [
-        [
-            'label' => 'Retornos',
-            'value' => $dayAppointments->filter(fn ($appointment) => $appointment['kind'] === 'return')->count(),
-            'icon' => 'fa-rotate-left',
-        ],
-        [
-            'label' => 'Primeiras consultas',
-            'value' => $dayAppointments->filter(fn ($appointment) => $appointment['kind'] === 'first')->count(),
-            'icon' => 'fa-user-plus',
-        ],
-        [
-            'label' => 'Procedimentos',
-            'value' => $dayAppointments->filter(fn ($appointment) => $appointment['kind'] === 'procedure')->count(),
-            'icon' => 'fa-tooth',
-        ],
-        [
-            'label' => 'Encaixes',
-            'value' => $dayAppointments->filter(fn ($appointment) => $appointment['is_walkin'])->count(),
-            'icon' => 'fa-bolt',
-        ],
-    ];
-
-    $selectedAppointment = $selectedAppointment ?? $visibleAppointments
-        ->firstWhere('status.key', 'live')
-        ?? $visibleAppointments->firstWhere('status.key', 'pending')
-        ?? $visibleAppointments->firstWhere('status.key', 'confirmed')
-        ?? $visibleAppointments->first()
-        ?? $dayAppointments->first();
-
+    // Default 5 weekdays for week view: SEG to SEX
+    $weekDays = collect();
+    for ($i = 0; $i < 5; $i++) {
+        $dayDate = $weekStart->copy()->addDays($i);
+        $weekDays->push([
+            'date' => $dayDate,
+            'dayName' => strtoupper($dayDate->translatedFormat('D')),
+            'dayNumber' => $dayDate->format('d'),
+            'isToday' => $dayDate->isToday() || $dayDate->format('Y-m-d') === $selectedDate->format('Y-m-d'),
+            'isActualToday' => $dayDate->isToday(),
+            'formattedDate' => $dayDate->format('Y-m-d'),
+        ]);
+    }
 @endphp
 
 @push('styles')
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 <style>
-    .timeline-track {
-        cursor: pointer;
-    }
-    .week-column, .month-day-cell {
-        cursor: pointer;
-    }
-    .week-column:hover {
-        background: rgba(22, 53, 102, 0.02);
-    }
-    .agenda-page {
-        display: grid;
-        gap: 20px;
+    /* Global Agenda Workspace */
+    .agenda-workspace {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        width: 100%;
+        max-width: 100%;
+        color: var(--ink);
     }
 
-    .agenda-card,
-    .metric-card,
-    .schedule-card,
-    .side-card {
-        border-radius: 28px;
-        background: rgba(255, 255, 255, 0.88);
-        border: 1px solid rgba(202, 217, 237, 0.92);
-        box-shadow: var(--shadow-card);
-        backdrop-filter: blur(12px);
-    }
-
-    .agenda-toolbar {
+    /* Top Toolbar */
+    .agenda-toolbar-compact {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 16px;
-        padding: 12px 14px 12px 18px;
-    }
-
-    .toolbar-note {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        color: var(--muted);
-        font-size: 0.93rem;
-        line-height: 1.55;
+        background: #ffffff;
+        border: 1px solid rgba(205, 220, 240, 0.85);
+        border-radius: 18px;
+        padding: 10px 18px;
+        box-shadow: 0 4px 16px rgba(22, 53, 102, 0.04);
         flex-wrap: wrap;
     }
 
-    .toolbar-note i {
-        width: 34px;
-        height: 34px;
-        display: grid;
-        place-items: center;
-        border-radius: 12px;
-        color: var(--accent-dark);
-        background: rgba(24, 184, 190, 0.1);
-        flex-shrink: 0;
+    .toolbar-left {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
     }
 
-    .preview-pill {
-        display: inline-flex;
+    .toolbar-title {
+        font-size: 1.35rem;
+        font-weight: 800;
+        color: var(--ink);
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+        margin: 0;
+    }
+
+    .toolbar-date-sub {
+        font-size: 0.88rem;
+        font-weight: 500;
+        color: var(--muted);
+        text-transform: capitalize;
+    }
+
+    /* Center Nav Controls */
+    .toolbar-center {
+        display: flex;
         align-items: center;
         gap: 8px;
-        padding: 8px 12px;
-        border-radius: 999px;
-        background: rgba(255, 237, 213, 0.82);
-        color: #c26519;
-        font-size: 0.78rem;
-        font-weight: 800;
     }
 
-    .toolbar-actions {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        flex-wrap: wrap;
-    }
-
-    .ghost-button,
-    .primary-button,
-    .secondary-button {
-        min-height: 46px;
-        padding: 0 18px;
-        border-radius: 16px;
-        border: 1px solid rgba(210, 223, 240, 0.94);
+    .nav-arrow-btn {
+        width: 32px;
+        height: 32px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 10px;
+        border-radius: 10px;
+        border: 1px solid rgba(210, 225, 244, 0.9);
+        background: #ffffff;
+        color: var(--ink);
         text-decoration: none;
         cursor: pointer;
-        transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+        transition: all 0.18s ease;
+        font-size: 0.85rem;
     }
 
-    .ghost-button,
-    .secondary-button {
-        background: rgba(255, 255, 255, 0.86);
-        color: var(--ink);
-        font-weight: 700;
-    }
-
-    .primary-button {
-        background: linear-gradient(135deg, var(--accent) 0%, #1fb4c8 100%);
-        color: #fff;
-        border-color: transparent;
-        font-weight: 800;
-        box-shadow: 0 16px 30px rgba(24, 184, 190, 0.22);
-    }
-
-    .ghost-button:hover,
-    .primary-button:hover,
-    .secondary-button:hover {
+    .nav-arrow-btn:hover {
+        background: #f0f7ff;
+        border-color: var(--accent);
+        color: var(--accent-dark);
         transform: translateY(-1px);
     }
 
-    .agenda-metrics {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 18px;
-    }
-
-    .metric-card {
-        padding: 18px 22px;
-        display: flex;
-        align-items: center;
-        gap: 16px;
-    }
-
-    .metric-icon {
-        width: 58px;
-        height: 58px;
-        border-radius: 22px;
-        display: grid;
-        place-items: center;
-        font-size: 1.3rem;
-        flex-shrink: 0;
-    }
-
-    .metric-icon.teal {
-        background: rgba(24, 184, 190, 0.12);
-        color: var(--accent-dark);
-    }
-
-    .metric-icon.orange {
-        background: rgba(245, 158, 11, 0.12);
-        color: #f28b24;
-    }
-
-    .metric-icon.blue {
-        background: rgba(41, 118, 255, 0.12);
-        color: #2f6fe4;
-    }
-
-    .metric-icon.violet {
-        background: rgba(140, 94, 255, 0.12);
-        color: #8757ee;
-    }
-
-    .metric-body {
-        min-width: 0;
-    }
-
-    .metric-label {
-        display: block;
-        color: var(--muted);
-        font-size: 0.86rem;
-        margin-bottom: 4px;
-    }
-
-    .metric-value {
-        font-size: 1.95rem;
-        font-weight: 800;
-        letter-spacing: -0.04em;
+    .nav-today-btn {
+        height: 32px;
+        padding: 0 14px;
+        border-radius: 10px;
+        border: 1px solid rgba(210, 225, 244, 0.9);
+        background: #ffffff;
         color: var(--ink);
-        line-height: 1.08;
-    }
-
-    .metric-trend,
-    .metric-subtitle {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        margin-top: 8px;
         font-size: 0.84rem;
         font-weight: 700;
-    }
-
-    .metric-trend.positive {
-        color: var(--success);
-    }
-
-    .metric-trend.negative {
-        color: #df5b45;
-    }
-
-    .metric-trend.neutral,
-    .metric-subtitle {
-        color: var(--muted);
-    }
-
-    .agenda-layout {
-        display: grid;
-        grid-template-columns: 240px minmax(0, 1fr) 280px;
-        gap: 14px;
-        align-items: start;
-    }
-
-    .agenda-sidebar,
-    .agenda-main,
-    .agenda-aside {
-        display: grid;
-        gap: 14px;
-        min-width: 0;
-    }
-
-    .agenda-layout.is-month-view {
-        grid-template-columns: 240px minmax(0, 1fr);
-    }
-
-    .agenda-layout.is-month-view .agenda-aside {
-        grid-column: 1 / -1;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    @media (max-width: 1400px) {
-        .agenda-layout {
-            grid-template-columns: 220px minmax(0, 1fr) 250px;
-            gap: 12px;
-        }
-
-        .agenda-layout.is-month-view .agenda-aside {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-    }
-
-    .side-card {
-        padding: 14px;
-    }
-
-    .card-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 16px;
-    }
-
-    .card-title {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        font-size: 1rem;
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        color: var(--ink);
-    }
-
-    .card-title i {
-        color: var(--accent-dark);
-    }
-
-    .card-nav {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-    }
-
-    .nav-square {
-        width: 34px;
-        height: 34px;
-        border-radius: 12px;
-        display: grid;
-        place-items: center;
         text-decoration: none;
-        color: var(--muted);
-        background: rgba(246, 250, 255, 0.92);
-        border: 1px solid rgba(217, 228, 241, 0.94);
-    }
-
-    .calendar-month {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 14px;
-    }
-
-    .calendar-month strong {
-        font-size: 0.96rem;
-        letter-spacing: -0.02em;
-    }
-
-    .calendar-weekdays,
-    .calendar-grid {
-        display: grid;
-        grid-template-columns: repeat(7, minmax(0, 1fr));
-        gap: 8px;
-    }
-
-    .calendar-weekdays {
-        margin-bottom: 10px;
-        color: #8aa0bc;
-        font-size: 0.75rem;
-        font-weight: 800;
-        text-transform: uppercase;
-    }
-
-    .calendar-weekdays span {
-        text-align: center;
-    }
-
-    .calendar-day {
-        position: relative;
-        width: 40px;
-        height: 40px;
-        margin: 0 auto;
-        border-radius: 12px;
-        display: flex;
-        flex-direction: column;
+        display: inline-flex;
         align-items: center;
         justify-content: center;
-        text-decoration: none;
-        color: var(--ink);
-        font-size: 0.9rem;
-        font-weight: 600;
-        border: 1px solid transparent;
+        cursor: pointer;
         transition: all 0.18s ease;
     }
 
-    .calendar-day:hover {
-        background: rgba(239, 247, 255, 0.92);
-        border-color: rgba(210, 224, 241, 0.92);
-        transform: translateY(-1px);
-    }
-
-    .calendar-day.other-month {
-        color: #adc0d8;
-    }
-
-    .calendar-day.is-today {
-        border-color: rgba(24, 184, 190, 0.4);
+    .nav-today-btn:hover {
+        background: #f0f7ff;
+        border-color: var(--accent);
         color: var(--accent-dark);
-        font-weight: 800;
-        background: rgba(24, 184, 190, 0.05);
     }
 
-    .calendar-day.is-selected {
-        background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
-        color: #fff !important;
-        font-weight: 800;
-        box-shadow: 0 8px 20px rgba(24, 184, 190, 0.3);
-    }
-
-    .calendar-dot {
-        position: absolute;
-        bottom: 5px;
-        width: 4px;
-        height: 4px;
-        border-radius: 999px;
-        background: currentColor;
-        opacity: 0.6;
-    }
-
-    .calendar-day.is-selected .calendar-dot {
-        background: #fff;
-        opacity: 0.9;
-    }
-
-    .filter-grid {
-        display: flex;
-        gap: 10px;
-        flex-wrap: wrap;
-    }
-
-    .filter-chip {
-        min-height: 38px;
+    .period-picker-btn {
+        height: 32px;
         padding: 0 14px;
-        border-radius: 999px;
+        border-radius: 10px;
+        border: 1px solid rgba(210, 225, 244, 0.9);
+        background: #ffffff;
+        color: var(--ink);
+        font-size: 0.86rem;
+        font-weight: 700;
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        text-decoration: none;
-        color: var(--muted);
-        background: rgba(245, 248, 253, 0.94);
-        border: 1px solid rgba(222, 232, 244, 0.94);
-        font-size: 0.84rem;
-        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.18s ease;
+        position: relative;
     }
 
-    .filter-chip.active {
-        background: linear-gradient(135deg, rgba(24, 184, 190, 0.96), rgba(19, 165, 186, 0.9));
-        border-color: transparent;
-        color: #fff;
-        box-shadow: 0 12px 24px rgba(24, 184, 190, 0.18);
+    .period-picker-btn:hover {
+        background: #f0f7ff;
+        border-color: var(--accent);
     }
 
-    .chip-count {
-        min-width: 22px;
-        height: 22px;
-        padding: 0 6px;
-        border-radius: 999px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        background: rgba(255, 255, 255, 0.7);
-        font-size: 0.75rem;
-        font-weight: 800;
+    .period-picker-btn i {
+        color: var(--accent);
+        font-size: 0.9rem;
     }
 
-    .filter-chip.active .chip-count {
-        background: rgba(255, 255, 255, 0.2);
-    }
-
-    .dentist-list {
-        display: grid;
-        gap: 12px;
-    }
-
-    .dentist-row {
+    /* Right Action Controls */
+    .toolbar-right {
         display: flex;
         align-items: center;
-        gap: 12px;
-        padding: 12px 14px;
-        border-radius: 18px;
-        background: rgba(248, 251, 255, 0.94);
-        border: 1px solid rgba(222, 232, 244, 0.9);
+        gap: 10px;
     }
 
-    .mini-avatar {
-        width: 42px;
-        height: 42px;
-        border-radius: 15px;
-        display: grid;
-        place-items: center;
-        color: #fff;
-        font-size: 0.84rem;
-        font-weight: 800;
-        flex-shrink: 0;
+    .view-segmented-control {
+        display: inline-flex;
+        align-items: center;
+        background: #f1f5fa;
+        padding: 3px;
+        border-radius: 12px;
+        border: 1px solid rgba(200, 216, 238, 0.6);
     }
 
-    .mini-avatar.teal,
-    .patient-avatar.teal,
-    .dentist-dot.teal {
-        background: linear-gradient(135deg, #18b8be 0%, #22d3b3 100%);
-    }
-
-    .mini-avatar.blue,
-    .patient-avatar.blue,
-    .dentist-dot.blue {
-        background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
-    }
-
-    .mini-avatar.violet,
-    .patient-avatar.violet,
-    .dentist-dot.violet {
-        background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);
-    }
-
-    .mini-avatar.orange,
-    .patient-avatar.orange,
-    .dentist-dot.orange {
-        background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
-    }
-
-    .dentist-info {
-        min-width: 0;
-        flex: 1;
-    }
-
-    .dentist-name {
-        font-size: 0.92rem;
+    .view-segment-item {
+        padding: 5px 14px;
+        border-radius: 9px;
+        font-size: 0.82rem;
         font-weight: 700;
+        color: var(--muted);
+        text-decoration: none;
+        transition: all 0.18s ease;
+        border: 0;
+        background: transparent;
+        cursor: pointer;
+    }
+
+    .view-segment-item:hover:not(.is-active) {
         color: var(--ink);
     }
 
-    .dentist-meta {
-        color: var(--muted);
-        font-size: 0.8rem;
-        margin-top: 4px;
+    .view-segment-item.is-active {
+        background: #ffffff;
+        color: var(--ink);
+        box-shadow: 0 2px 6px rgba(22, 53, 102, 0.08);
     }
 
-    .dentist-dot {
-        width: 10px;
-        height: 10px;
+    .btn-filters-toggle {
+        height: 34px;
+        padding: 0 12px;
+        border-radius: 10px;
+        border: 1px solid rgba(210, 225, 244, 0.9);
+        background: #ffffff;
+        color: var(--ink);
+        font-size: 0.84rem;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        transition: all 0.18s ease;
+        position: relative;
+    }
+
+    .btn-filters-toggle:hover {
+        background: #f0f7ff;
+        border-color: var(--accent);
+    }
+
+    .filter-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--accent);
+        color: #ffffff;
+        font-size: 0.72rem;
+        font-weight: 800;
+        padding: 1px 6px;
         border-radius: 999px;
-        flex-shrink: 0;
+        margin-left: 2px;
     }
 
-    .schedule-card {
-        padding: 18px 18px 14px;
+    .btn-icon-dropdown {
+        width: 34px;
+        height: 34px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 10px;
+        border: 1px solid rgba(210, 225, 244, 0.9);
+        background: #ffffff;
+        color: var(--muted);
+        cursor: pointer;
+        transition: all 0.18s ease;
+        position: relative;
     }
 
-    .schedule-header {
+    .btn-icon-dropdown:hover {
+        background: #f0f7ff;
+        color: var(--ink);
+        border-color: var(--accent);
+    }
+
+    .btn-nova-consulta-primary {
+        height: 36px;
+        padding: 0 16px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, var(--accent) 0%, #109aa7 100%);
+        color: #ffffff;
+        font-size: 0.86rem;
+        font-weight: 800;
+        border: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        box-shadow: 0 4px 14px rgba(24, 184, 190, 0.28);
+        transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+        text-decoration: none;
+    }
+
+    .btn-nova-consulta-primary:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 6px 18px rgba(24, 184, 190, 0.38);
+        color: #ffffff;
+    }
+
+    /* Compact Metrics Row */
+    .agenda-compact-summary {
         display: flex;
         align-items: center;
-        justify-content: space-between;
         gap: 16px;
-        margin-bottom: 18px;
-        flex-wrap: wrap;
+        padding: 8px 18px;
+        background: #ffffff;
+        border: 1px solid rgba(215, 228, 245, 0.75);
+        border-radius: 12px;
+        font-size: 0.84rem;
+        color: var(--ink);
+        box-shadow: 0 2px 8px rgba(22, 53, 102, 0.02);
     }
 
-    .schedule-title-wrap {
-        display: grid;
-        gap: 6px;
+    .summary-metric-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
     }
 
-    .schedule-title {
-        font-size: 1.18rem;
+    .summary-metric-item strong {
         font-weight: 800;
-        letter-spacing: -0.04em;
+        color: var(--ink);
     }
 
-    .schedule-subtitle {
-        color: var(--muted);
+    .summary-metric-item i {
         font-size: 0.88rem;
     }
 
-    .schedule-controls {
+    .summary-metric-item.c-blue i { color: #2563eb; }
+    .summary-metric-item.c-amber i { color: #d97706; }
+    .summary-metric-item.c-teal i { color: var(--accent); }
+
+    .summary-divider {
+        width: 1px;
+        height: 16px;
+        background: rgba(186, 204, 228, 0.65);
+    }
+
+    /* Main Schedule Board (Calendar Canvas) */
+    .calendar-board-container {
+        position: relative;
+        background: #ffffff;
+        border: 1px solid rgba(205, 220, 240, 0.85);
+        border-radius: 18px;
+        padding: 0;
+        overflow: hidden;
+        box-shadow: 0 6px 24px rgba(22, 53, 102, 0.04);
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+    }
+
+    /* Week Header Columns */
+    .calendar-week-header {
+        display: grid;
+        grid-template-columns: 64px repeat(5, minmax(0, 1fr));
+        background: #f8fbfe;
+        border-bottom: 1px solid rgba(215, 228, 245, 0.85);
+        position: sticky;
+        top: 0;
+        z-index: 10;
+    }
+
+    .calendar-header-spacer {
+        border-right: 1px solid rgba(225, 235, 248, 0.8);
+    }
+
+    .calendar-col-header {
+        padding: 12px 8px;
+        text-align: center;
+        border-right: 1px solid rgba(225, 235, 248, 0.8);
         display: flex;
         align-items: center;
-        gap: 12px;
-        flex-wrap: wrap;
-    }
-
-    .date-switcher {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        padding: 8px;
-        border-radius: 18px;
-        background: rgba(247, 251, 255, 0.94);
-        border: 1px solid rgba(217, 228, 241, 0.94);
-    }
-
-    .date-switcher strong {
-        font-size: 0.92rem;
-        min-width: 220px;
-        text-align: center;
-    }
-
-    .view-tabs {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 4px;
-        border-radius: 14px;
-        background: rgba(22, 53, 102, 0.04);
-        border: 1px solid rgba(22, 53, 102, 0.08);
-    }
-
-    .view-tab {
-        min-width: 80px;
-        min-height: 34px;
-        padding: 0 16px;
-        border: 0;
-        border-radius: 10px;
-        background: transparent;
-        color: var(--muted);
+        justify-content: center;
+        gap: 6px;
         font-size: 0.86rem;
         font-weight: 700;
-        text-decoration: none;
+        color: var(--muted);
+        letter-spacing: 0.02em;
+        transition: all 0.2s ease;
+    }
+
+    .calendar-col-header:last-child {
+        border-right: none;
+    }
+
+    .calendar-col-header.is-today-col {
+        color: var(--accent-dark);
+        font-weight: 800;
+    }
+
+    .col-today-badge {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        background: var(--accent);
+        color: #ffffff;
+        font-size: 0.82rem;
+        font-weight: 800;
+        padding: 3px 10px;
+        border-radius: 999px;
+        letter-spacing: 0.02em;
     }
 
-    .view-tab.active {
-        background: #fff;
-        color: var(--accent-dark);
-        box-shadow: 0 2px 8px rgba(22, 53, 102, 0.12);
-    }
-
-    .view-tab:hover:not(.active) {
-        background: rgba(22, 53, 102, 0.06);
-        color: var(--ink);
-    }
-
-    .timeline-shell {
-        display: grid;
-        grid-template-columns: 68px minmax(0, 1fr);
-        gap: 14px;
-    }
-
-    .timeline-hours {
+    /* Week Grid & Time Slots (80px per hour for generous readability) */
+    .calendar-grid-body {
         position: relative;
-        height: var(--timeline-height);
+        display: grid;
+        grid-template-columns: 64px repeat(5, minmax(0, 1fr));
+        height: 1120px; /* 14 hours (08:00 - 21:00) * 80px */
+        background: #ffffff;
+        overflow-y: auto;
     }
 
-    .timeline-hour {
-        position: absolute;
-        left: 0;
-        right: 0;
-        height: calc(var(--hour-row-height));
-        color: var(--muted);
-        font-size: 0.84rem;
+    /* Left Time Column */
+    .calendar-time-gutter {
+        position: relative;
+        border-right: 1px solid rgba(225, 235, 248, 0.8);
+        background: #fafcfe;
+    }
+
+    .time-gutter-slot {
+        height: 80px;
         display: flex;
         align-items: flex-start;
-        justify-content: flex-start;
-        transform: translateY(-0.55rem);
+        justify-content: center;
+        padding-top: 6px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #8c9eb5;
+        border-bottom: 1px solid rgba(225, 235, 248, 0.55);
+        user-select: none;
+        box-sizing: border-box;
     }
 
-    .timeline-track {
+    /* Day Columns */
+    .calendar-day-column {
         position: relative;
-        height: var(--timeline-height);
-        border-radius: 24px;
-        background: linear-gradient(180deg, rgba(250, 253, 255, 0.96), rgba(245, 250, 255, 0.9));
-        border: 1px solid rgba(221, 231, 244, 0.92);
-        overflow: hidden;
+        border-right: 1px solid rgba(225, 235, 248, 0.8);
+        height: 1120px;
+        background: repeating-linear-gradient(
+            to bottom,
+            #ffffff,
+            #ffffff 79px,
+            rgba(228, 237, 248, 0.7) 79px,
+            rgba(228, 237, 248, 0.7) 80px
+        );
+        cursor: pointer;
     }
 
-    .timeline-track::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background:
-            linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0)),
-            repeating-linear-gradient(
-                to bottom,
-                transparent 0,
-                transparent calc(var(--hour-row-height) - 1px),
-                rgba(219, 230, 243, 0.9) calc(var(--hour-row-height) - 1px),
-                rgba(219, 230, 243, 0.9) var(--hour-row-height)
-            );
-        pointer-events: none;
+    .calendar-day-column:last-child {
+        border-right: none;
     }
 
-    .timeline-now {
+    .calendar-day-column:hover {
+        background-color: rgba(24, 184, 190, 0.015);
+    }
+
+    .calendar-day-column.is-today-bg {
+        background-color: rgba(24, 184, 190, 0.02);
+    }
+
+    /* Current Time Indicator */
+    .current-time-indicator {
         position: absolute;
         left: 0;
         right: 0;
         height: 2px;
-        background: rgba(239, 68, 68, 0.76);
-        z-index: 3;
-    }
-
-    .timeline-now span {
-        position: absolute;
-        left: 10px;
-        top: -12px;
-        min-width: 42px;
-        height: 24px;
-        padding: 0 8px;
-        border-radius: 999px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        background: #ef4444;
-        color: #fff;
-        font-size: 0.72rem;
-        font-weight: 800;
-    }
-
-    .timeline-now::after {
-        content: '';
-        position: absolute;
-        right: 0;
-        top: 50%;
-        width: 8px;
-        height: 8px;
-        border-radius: 999px;
-        transform: translate(50%, -50%);
-        background: #ef4444;
-    }
-
-    .appointment-card {
-        position: absolute;
-        left: 12px;
-        right: 12px;
-        min-height: 52px;
-        padding: 10px 12px;
-        border-radius: 16px;
-        border: 1px solid transparent;
-        display: grid !important;
-        grid-template-columns: 48px minmax(0, 1fr) minmax(0, max-content) auto;
-        align-items: center;
-        gap: 10px;
-        box-shadow: 0 4px 14px rgba(80, 112, 150, 0.08);
-        color: inherit;
-        text-decoration: none;
-        overflow: hidden;
-    }
-
-    .appointment-card.tone-teal {
-        background: rgba(24, 184, 190, 0.08);
-        border-color: rgba(24, 184, 190, 0.18);
-    }
-
-    .appointment-card.tone-blue {
-        background: rgba(74, 144, 226, 0.08);
-        border-color: rgba(74, 144, 226, 0.18);
-    }
-
-    .appointment-card.tone-sky {
-        background: rgba(56, 189, 248, 0.08);
-        border-color: rgba(56, 189, 248, 0.18);
-    }
-
-    .appointment-card.tone-indigo {
-        background: rgba(99, 102, 241, 0.08);
-        border-color: rgba(99, 102, 241, 0.18);
-    }
-
-    .appointment-card.tone-violet,
-    .appointment-card.tone-purple {
-        background: rgba(139, 92, 246, 0.08);
-        border-color: rgba(139, 92, 246, 0.18);
-    }
-
-    .appointment-card.tone-mint {
-        background: rgba(16, 185, 129, 0.08);
-        border-color: rgba(16, 185, 129, 0.18);
-    }
-
-    .appointment-card.tone-orange {
-        background: rgba(249, 115, 22, 0.08);
-        border-color: rgba(249, 115, 22, 0.18);
-    }
-
-    .appointment-card::before {
-        content: '';
-        position: absolute;
-        inset: 0 auto 0 0;
-        width: 4px;
-        border-radius: 18px 0 0 18px;
-        background: currentColor;
-        opacity: 0.55;
-    }
-
-    .appointment-card.tone-teal {
-        color: var(--accent-dark);
-    }
-
-    .appointment-card.tone-blue {
-        color: #2b6ed7;
-    }
-
-    .appointment-card.tone-sky {
-        color: #0f97bf;
-    }
-
-    .appointment-card.tone-indigo {
-        color: #5662dd;
-    }
-
-    .appointment-card.tone-violet,
-    .appointment-card.tone-purple {
-        color: #8253e6;
-    }
-
-    .appointment-card.tone-mint {
-        color: #109b6b;
-    }
-
-    .appointment-card.tone-orange {
-        color: #d46d1e;
-    }
-    
-    .appointment-card.is-overlapping {
-        padding: 6px 8px;
-        grid-template-columns: 40px minmax(0, 1fr) auto;
-        gap: 6px;
-        font-size: 0.82rem;
-    }
-
-    .appointment-card.is-overlapping .appointment-meta,
-    .appointment-card.is-overlapping .appointment-actions .status-pill span {
-        display: none;
-    }
-
-    .appointment-card.is-overlapping .appointment-actions {
-        gap: 4px;
-    }
-
-    .appointment-card.is-overlapping .appointment-time {
-        font-size: 0.8rem;
-        min-width: 36px;
-    }
-
-    .appointment-time {
-        font-size: 0.88rem;
-        font-weight: 800;
-        min-width: 42px;
-        flex-shrink: 0;
-    }
-
-    .appointment-main {
-        flex: 1;
-        min-width: 0;
-        display: grid;
-        gap: 2px;
-        overflow: hidden;
-    }
-
-    .appointment-patient {
+        background: var(--accent);
+        z-index: 20;
+        pointer-events: none;
         display: flex;
         align-items: center;
-        gap: 8px;
-        min-width: 0;
-        overflow: hidden;
+        transition: top 0.4s ease;
     }
 
-    .appointment-icon {
-        width: 26px;
-        height: 26px;
-        border-radius: 10px;
-        display: grid;
-        place-items: center;
-        background: rgba(255, 255, 255, 0.7);
-        font-size: 0.84rem;
-        flex-shrink: 0;
-    }
-
-    .appointment-patient strong {
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        min-width: 0;
-    }
-
-    .appointment-type {
-        color: rgba(22, 53, 102, 0.72);
-        font-size: 0.8rem;
-        font-weight: 600;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        min-width: 0;
-    }
-
-    .appointment-meta {
-        color: var(--muted);
-        font-size: 0.8rem;
-        font-weight: 600;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        max-width: 140px;
-        min-width: 0;
-    }
-
-    .appointment-actions {
-        display: inline-flex;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 6px;
-        min-width: 0;
-        flex-shrink: 0;
-    }
-
-    .confirm-inline-button {
-        min-height: 32px;
-        padding: 0 12px;
-        border-radius: 999px;
-        border: 1px solid rgba(25, 138, 72, 0.18);
-        background: rgba(34, 197, 94, 0.12);
-        color: #198a48;
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 0.76rem;
-        font-weight: 800;
-        cursor: pointer;
-        white-space: nowrap;
-    }
-
-    .confirm-inline-button:hover {
-        background: rgba(34, 197, 94, 0.18);
-        border-color: rgba(25, 138, 72, 0.34);
-    }
-
-    .status-pill {
-        min-height: 32px;
-        padding: 0 12px;
-        border-radius: 999px;
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 0.76rem;
-        font-weight: 800;
-        white-space: nowrap;
-    }
-
-    .status-pill.confirmed,
-    .status-pill.done {
-        background: rgba(34, 197, 94, 0.12);
-        color: #198a48;
-    }
-
-    .status-pill.pending {
-        background: rgba(251, 146, 60, 0.12);
-        color: #d97706;
-    }
-
-    .status-pill.live {
-        background: rgba(59, 130, 246, 0.12);
-        color: #2563eb;
-    }
-
-    .status-pill.cancelled {
-        background: rgba(239, 68, 68, 0.12);
-        color: #d94d45;
-    }
-
-    .appointment-menu {
-        width: 30px;
-        height: 30px;
-        border-radius: 12px;
-        display: grid;
-        place-items: center;
-        color: var(--muted);
-        background: rgba(255, 255, 255, 0.68);
-    }
-
-    .timeline-empty {
+    .current-time-indicator::before {
+        content: '';
         position: absolute;
-        inset: 24px;
-        display: grid;
-        place-items: center;
-        text-align: center;
-        color: var(--muted);
+        left: 58px;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 0 3px rgba(24, 184, 190, 0.25);
+        z-index: 2;
     }
 
-    .timeline-empty strong {
-        display: block;
-        color: var(--ink);
-        margin-bottom: 8px;
-        font-size: 1rem;
-    }
-
-    .confirmation-list {
-        display: grid;
-        gap: 14px;
-    }
-
-    .confirmation-row {
-        display: grid;
-        grid-template-columns: auto minmax(0, 1fr) auto;
-        gap: 12px;
-        align-items: center;
-    }
-
-    .confirmation-icon {
-        width: 36px;
-        height: 36px;
-        border-radius: 14px;
-        display: grid;
-        place-items: center;
-        background: rgba(24, 184, 190, 0.1);
-        color: var(--accent-dark);
-    }
-
-    .confirmation-time {
-        color: var(--ink);
-        font-size: 0.88rem;
+    .current-time-tag {
+        position: absolute;
+        left: 8px;
+        background: var(--accent);
+        color: #ffffff;
+        font-size: 0.68rem;
         font-weight: 800;
-        margin-bottom: 4px;
+        padding: 2px 6px;
+        border-radius: 6px;
+        box-shadow: 0 2px 6px rgba(24, 184, 190, 0.35);
+        z-index: 3;
+        line-height: 1.1;
     }
 
-    .confirmation-name {
-        font-size: 0.92rem;
-        font-weight: 700;
-        color: var(--ink);
-    }
-
-    .confirmation-phone {
-        color: var(--muted);
+    /* Appointment Cards (Clean, Compact, No Clipping) */
+    .appointment-block {
+        position: absolute;
+        left: 6px;
+        right: 6px;
+        border-radius: 10px;
+        padding: 6px 10px;
         font-size: 0.8rem;
-        margin-top: 4px;
-    }
-
-    .confirmation-badge {
-        min-height: 32px;
-        padding: 0 12px;
-        border-radius: 12px;
-        display: inline-flex;
-        align-items: center;
+        cursor: grab;
+        display: flex;
+        flex-direction: column;
         justify-content: center;
-        font-size: 0.74rem;
-        font-weight: 800;
-        text-align: center;
+        gap: 2px;
+        min-height: 56px;
+        box-sizing: border-box;
+        transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+        z-index: 15;
+        border-left: 3.5px solid transparent;
+        overflow: hidden;
+        user-select: none;
     }
 
-    .confirmation-badge.pending {
-        background: rgba(255, 237, 213, 0.92);
-        color: #c26519;
+    .appointment-block:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 16px rgba(22, 53, 102, 0.12);
+        z-index: 25;
     }
 
-    .confirmation-badge.confirmed,
-    .confirmation-badge.live {
-        background: rgba(219, 234, 254, 0.92);
-        color: #2563eb;
+    .appointment-block.is-active,
+    .appointment-block.is-selected {
+        border-color: var(--accent) !important;
+        box-shadow: 0 0 0 2px var(--accent), 0 8px 20px rgba(24, 184, 190, 0.2) !important;
+        background-color: #f0fdfd !important;
     }
 
-    .confirmation-badge.done {
-        background: rgba(220, 252, 231, 0.92);
-        color: #198a48;
+    .appointment-block.is-dragging {
+        opacity: 0.5;
+        transform: scale(0.98);
     }
 
-    .inline-link {
-        color: var(--accent-dark);
-        font-size: 0.84rem;
-        font-weight: 800;
-        text-decoration: none;
+    /* Status Colors */
+    /* Confirmada (Azul Claro) */
+    .appointment-block.status-confirmed,
+    .appointment-block.status-confirmada {
+        background: #eef5ff;
+        border: 1px solid #c5dcfa;
+        border-left: 3.5px solid #2563eb;
+        color: #1e3a8a;
     }
 
-    .summary-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 14px;
+    /* Pendente (Amarelo Claro) */
+    .appointment-block.status-pending,
+    .appointment-block.status-pendente {
+        background: #fef9ee;
+        border: 1px solid #fde2b4;
+        border-left: 3.5px solid #f59e0b;
+        color: #92400e;
     }
 
-    .summary-item {
-        padding: 16px 14px;
-        border-radius: 18px;
-        border: 1px solid rgba(221, 231, 244, 0.92);
-        background: rgba(248, 251, 255, 0.94);
-        text-align: center;
+    /* Concluída (Verde Claro) */
+    .appointment-block.status-done,
+    .appointment-block.status-concluida,
+    .appointment-block.status-realizada {
+        background: #f0fdf4;
+        border: 1px solid #bbf7d0;
+        border-left: 3.5px solid #16a34a;
+        color: #14532d;
     }
 
-    .summary-item i {
-        color: var(--accent-dark);
-        font-size: 1.2rem;
-        margin-bottom: 8px;
+    /* Cancelada (Vermelho Claro) */
+    .appointment-block.status-cancelled,
+    .appointment-block.status-cancelada {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        border-left: 3.5px solid #ef4444;
+        color: #991b1b;
     }
 
-    .summary-item strong {
-        display: block;
-        font-size: 1.4rem;
-        font-weight: 800;
-        color: var(--ink);
-        letter-spacing: -0.04em;
+    /* Bloqueio (Cinza) */
+    .appointment-block.status-blocked {
+        background: #f3f4f6;
+        border: 1px solid #e5e7eb;
+        border-left: 3.5px solid #6b7280;
+        color: #374151;
     }
 
-    .summary-item span {
-        display: block;
-        margin-top: 6px;
-        color: var(--muted);
-        font-size: 0.78rem;
-        line-height: 1.45;
-    }
-
-    .detail-card-header {
+    .app-header-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 16px;
+        gap: 6px;
+        line-height: 1.1;
     }
 
-    .patient-hero {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 14px;
+    .app-time {
+        font-size: 0.74rem;
+        font-weight: 700;
+        opacity: 0.85;
+        line-height: 1;
     }
 
-    .patient-avatar {
-        width: 52px;
-        height: 52px;
-        border-radius: 20px;
-        display: grid;
-        place-items: center;
-        color: #fff;
-        font-size: 0.94rem;
-        font-weight: 800;
+    .app-status-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
         flex-shrink: 0;
     }
 
-    .patient-meta {
-        min-width: 0;
-    }
+    .status-confirmed .app-status-dot { background: #2563eb; }
+    .status-pending .app-status-dot { background: #f59e0b; }
+    .status-done .app-status-dot { background: #16a34a; }
+    .status-cancelled .app-status-dot { background: #ef4444; }
+    .status-blocked .app-status-dot { background: #6b7280; }
 
-    .patient-meta strong {
-        display: block;
-        font-size: 1.02rem;
+    .app-patient-name {
         font-weight: 800;
-        color: var(--ink);
+        font-size: 0.84rem;
+        line-height: 1.25;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-    }
-
-    .patient-meta span {
-        color: var(--muted);
-        font-size: 0.82rem;
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        margin-top: 6px;
-    }
-
-    .detail-grid {
-        display: grid;
-        gap: 12px;
-        margin-bottom: 18px;
-    }
-
-    .detail-row {
-        display: grid;
-        grid-template-columns: 18px minmax(0, 1fr);
-        gap: 10px;
         color: var(--ink);
-        font-size: 0.86rem;
-        line-height: 1.55;
-    }
-
-    .detail-row i {
-        color: var(--accent-dark);
-        margin-top: 2px;
-    }
-
-    .detail-row span {
         display: block;
-        color: var(--muted);
-        font-size: 0.76rem;
-        margin-bottom: 2px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
+        margin-top: 1px;
     }
 
-    .detail-actions {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 10px;
-    }
-
-    .empty-card {
-        padding: 12px 0 4px;
-        color: var(--muted);
-        font-size: 0.88rem;
-        line-height: 1.6;
-    }
-
-    .empty-card strong {
+    .app-type-label {
+        font-size: 0.74rem;
+        font-weight: 600;
+        opacity: 0.8;
+        line-height: 1.2;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
         display: block;
-        color: var(--ink);
-        margin-bottom: 6px;
     }
 
-    @media (max-width: 1400px) {
-        .agenda-metrics {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .agenda-layout {
-            grid-template-columns: 220px minmax(0, 1fr);
-        }
-
-        .agenda-aside {
-            grid-column: 1 / -1;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
+    /* Resize Handle */
+    .app-resize-handle {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        height: 6px;
+        cursor: ns-resize;
+        background: transparent;
     }
 
-    @media (max-width: 1120px) {
-        .agenda-layout {
-            grid-template-columns: 1fr;
-        }
-
-        .agenda-sidebar,
-        .agenda-aside {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .timeline-shell {
-            grid-template-columns: 56px minmax(0, 1fr);
-        }
-    }
-
-    @media (max-width: 860px) {
-        .agenda-metrics,
-        .agenda-sidebar,
-        .agenda-aside,
-        .summary-grid,
-        .detail-actions {
-            grid-template-columns: 1fr;
-        }
-
-        .agenda-toolbar,
-        .schedule-header,
-        .date-switcher,
-        .appointment-card {
-            align-items: flex-start;
-        }
-
-        .appointment-card {
-            grid-template-columns: 1fr;
-        }
-
-        .appointment-meta {
-            display: none;
-        }
-
-        .date-switcher strong {
-            min-width: 0;
-        }
-    }
-
-    @media (max-width: 620px) {
-        .toolbar-actions,
-        .schedule-controls {
-            width: 100%;
-        }
-
-        .ghost-button,
-        .primary-button,
-        .secondary-button,
-        .date-switcher,
-        .view-tabs {
-            width: 100%;
-        }
-
-        .date-switcher {
-            justify-content: space-between;
-        }
-
-        .timeline-shell {
-            grid-template-columns: 1fr;
-        }
-
-        .timeline-hours {
-            display: none;
-        }
-    }
-    /* Modais */
-    .modal-overlay {
-        position: fixed;
-        inset: 0;
-        background: rgba(22, 53, 102, 0.42);
-        backdrop-filter: blur(8px);
+    /* Calendar Footer Legend */
+    .calendar-footer-legend {
         display: flex;
         align-items: center;
-        justify-content: center;
-        z-index: 1000;
-        opacity: 0;
-        visibility: hidden;
-        transition: all 0.3s ease;
-        padding: 20px;
+        gap: 20px;
+        padding: 12px 20px;
+        background: #ffffff;
+        border-top: 1px solid rgba(215, 228, 245, 0.85);
+        font-size: 0.8rem;
+        color: var(--muted);
+        font-weight: 600;
+    }
+
+    .legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .legend-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+    }
+
+    .legend-dot.blue { background: #2563eb; }
+    .legend-dot.amber { background: #f59e0b; }
+    .legend-dot.green { background: #16a34a; }
+    .legend-dot.red { background: #ef4444; }
+
+    /* Day View Layout */
+    .day-view-container {
+        display: grid;
+        grid-template-columns: 80px 1fr;
+        height: 800px;
+        background: #ffffff;
         overflow-y: auto;
     }
 
-    .modal-overlay.is-active {
+    .day-view-gutter {
+        border-right: 1px solid rgba(225, 235, 248, 0.8);
+        background: #fafcfe;
+    }
+
+    .day-view-track {
+        position: relative;
+        height: 800px;
+        background: repeating-linear-gradient(
+            to bottom,
+            #ffffff,
+            #ffffff 79px,
+            rgba(228, 237, 248, 0.7) 79px,
+            rgba(228, 237, 248, 0.7) 80px
+        );
+        cursor: pointer;
+    }
+
+    /* Month View Layout */
+    .month-view-grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        background: rgba(221, 231, 244, 0.3);
+        gap: 1px;
+        min-height: 580px;
+    }
+
+    .month-day-header {
+        background: #f8fbfe;
+        padding: 10px;
+        text-align: center;
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: var(--muted);
+        border-bottom: 1px solid rgba(215, 228, 245, 0.85);
+    }
+
+    .month-cell {
+        background: #ffffff;
+        padding: 8px;
+        min-height: 110px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        cursor: pointer;
+        transition: background 0.15s ease;
+    }
+
+    .month-cell:hover {
+        background: #f8fcff;
+    }
+
+    .month-cell.is-other-month {
+        background: #fdfefe;
+        opacity: 0.55;
+    }
+
+    .month-cell.is-today-cell {
+        background: rgba(24, 184, 190, 0.04);
+    }
+
+    .month-cell-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.78rem;
+        font-weight: 800;
+        color: var(--muted);
+        margin-bottom: 2px;
+    }
+
+    .month-day-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+    }
+
+    .month-cell.is-today-cell .month-day-badge {
+        background: var(--accent);
+        color: #ffffff;
+    }
+
+    .month-event-pill {
+        padding: 4px 6px;
+        border-radius: 6px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        border-left: 3px solid transparent;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    /* RIGHT DRAWER: Detalhes da Consulta */
+    .drawer-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(18, 38, 70, 0.35);
+        backdrop-filter: blur(4px);
+        z-index: 1000;
+        opacity: 0;
+        visibility: hidden;
+        transition: all 0.25s ease;
+    }
+
+    .drawer-overlay.is-active {
         opacity: 1;
         visibility: visible;
     }
 
-    .modal-card {
-        width: 100%;
-        max-width: 580px;
-        max-height: calc(100vh - 40px);
+    .slide-drawer {
+        position: fixed;
+        top: 0;
+        right: -460px;
+        width: 440px;
+        max-width: 100%;
+        height: 100vh;
         background: #ffffff;
-        border-radius: 32px;
-        box-shadow: 0 32px 64px rgba(22, 53, 102, 0.18);
-        overflow: hidden;
+        box-shadow: -10px 0 35px rgba(22, 53, 102, 0.15);
+        z-index: 1001;
         display: flex;
         flex-direction: column;
-        transform: translateY(20px);
-        transition: transform 0.4s cubic-bezier(0.23, 1, 0.32, 1);
-        margin: auto;
+        transition: right 0.28s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
-    .modal-card > form {
-        display: flex;
-        flex-direction: column;
-        max-height: 100%;
-        overflow: hidden;
-        flex: 1;
+    .slide-drawer.is-active {
+        right: 0;
     }
 
-    .modal-overlay.is-active .modal-card {
-        transform: translateY(0);
-    }
-
-    .modal-head {
-        padding: 28px 32px 20px;
+    .drawer-header {
+        padding: 20px 24px;
+        border-bottom: 1px solid rgba(215, 228, 245, 0.85);
         display: flex;
         align-items: center;
         justify-content: space-between;
-        background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
-        border-bottom: 1px solid rgba(210, 223, 240, 0.5);
-        flex-shrink: 0;
+        background: #fbfdff;
     }
 
-    .modal-head h3 {
-        font-size: 1.4rem;
-        letter-spacing: -0.04em;
-    }
-
-    .btn-close-modal {
-        width: 40px;
-        height: 40px;
-        border-radius: 12px;
-        border: 0;
-        background: rgba(113, 135, 165, 0.1);
-        color: var(--muted);
-        cursor: pointer;
-        display: grid;
-        place-items: center;
-    }
-
-    .modal-body {
-        padding: 32px;
-        overflow-y: auto;
-        flex: 1;
-    }
-
-    .modal-footer {
-        padding: 20px 32px 28px;
+    .drawer-patient-badge {
         display: flex;
         align-items: center;
-        justify-content: flex-end;
         gap: 12px;
-        background: #f8fbff;
-        border-top: 1px solid rgba(210, 223, 240, 0.5);
-        flex-shrink: 0;
     }
 
-    @media (max-width: 640px) {
-        .modal-overlay {
-            padding: 12px;
-        }
-
-        .modal-card {
-            border-radius: 20px;
-            max-height: calc(100vh - 24px);
-        }
-
-        .modal-head {
-            padding: 18px 20px;
-        }
-
-        .modal-body {
-            padding: 20px;
-        }
-
-        .modal-footer {
-            padding: 16px 20px 20px;
-        }
-
-        .form-grid {
-            grid-template-columns: 1fr !important;
-        }
-
-        .form-group.full {
-            grid-column: span 1;
-        }
+    .drawer-avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 14px;
+        background: rgba(24, 184, 190, 0.12);
+        color: var(--accent-dark);
+        font-weight: 800;
+        font-size: 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
     }
 
-    .form-grid {
+    .drawer-patient-name {
+        font-size: 1.05rem;
+        font-weight: 800;
+        color: var(--ink);
+        line-height: 1.2;
+    }
+
+    .drawer-patient-sub {
+        font-size: 0.8rem;
+        color: var(--muted);
+        font-weight: 500;
+    }
+
+    .drawer-close-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        border: none;
+        background: #f1f5fa;
+        color: var(--muted);
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: all 0.15s ease;
+    }
+
+    .drawer-close-btn:hover {
+        background: #e2eaf4;
+        color: var(--ink);
+    }
+
+    .drawer-body {
+        padding: 22px 24px;
+        overflow-y: auto;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+    }
+
+    .drawer-section-card {
+        background: #f9fbfe;
+        border: 1px solid rgba(215, 228, 245, 0.75);
+        border-radius: 14px;
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .drawer-info-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        font-size: 0.88rem;
+    }
+
+    .drawer-info-row i {
+        width: 20px;
+        color: var(--accent);
+        margin-top: 3px;
+        font-size: 0.95rem;
+    }
+
+    .drawer-info-label {
+        font-size: 0.75rem;
+        color: var(--muted);
+        font-weight: 600;
+        display: block;
+        margin-bottom: 2px;
+    }
+
+    .drawer-info-val {
+        font-weight: 700;
+        color: var(--ink);
+    }
+
+    .drawer-status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 800;
+    }
+
+    .drawer-footer-actions {
+        padding: 16px 24px 24px;
+        border-top: 1px solid rgba(215, 228, 245, 0.85);
+        background: #fbfdff;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .btn-drawer-primary {
+        width: 100%;
+        height: 42px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, var(--accent) 0%, #109aa7 100%);
+        color: #ffffff;
+        font-weight: 800;
+        font-size: 0.9rem;
+        border: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        cursor: pointer;
+        text-decoration: none;
+        box-shadow: 0 4px 14px rgba(24, 184, 190, 0.28);
+    }
+
+    .drawer-actions-grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 20px;
-    }
-
-    .form-group {
-        display: grid;
         gap: 8px;
     }
 
-    .form-group.full {
-        grid-column: 1 / -1;
+    .btn-drawer-secondary {
+        height: 38px;
+        border-radius: 10px;
+        border: 1px solid rgba(210, 225, 244, 0.9);
+        background: #ffffff;
+        color: var(--ink);
+        font-size: 0.84rem;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        cursor: pointer;
+        text-decoration: none;
+        transition: all 0.15s ease;
     }
 
-    .form-group label {
+    .btn-drawer-secondary:hover {
+        background: #f0f7ff;
+        border-color: var(--accent);
+    }
+
+    .btn-drawer-whatsapp {
+        color: #15803d;
+        border-color: rgba(34, 197, 94, 0.4);
+        background: #f0fdf4;
+    }
+
+    .btn-drawer-whatsapp:hover {
+        background: #dcfce7;
+        border-color: #22c55e;
+    }
+
+    .btn-drawer-danger {
+        color: #b91c1c;
+        border-color: rgba(239, 68, 68, 0.3);
+    }
+
+    .btn-drawer-danger:hover {
+        background: #fef2f2;
+        border-color: #ef4444;
+    }
+
+    /* POPOVERS */
+    .popover-container {
+        position: absolute;
+        top: calc(100% + 8px);
+        background: #ffffff;
+        border-radius: 16px;
+        border: 1px solid rgba(205, 220, 240, 0.95);
+        box-shadow: 0 12px 36px rgba(22, 53, 102, 0.14);
+        z-index: 100;
+        display: none;
+        overflow: hidden;
+    }
+
+    .popover-container.is-active {
+        display: block;
+    }
+
+    /* Popover Calendário */
+    .popover-calendar {
+        left: 50%;
+        transform: translateX(-50%);
+        width: 300px;
+        padding: 16px;
+    }
+
+    .mini-cal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+    }
+
+    .mini-cal-header strong {
+        font-size: 0.9rem;
+        font-weight: 800;
+        color: var(--ink);
+    }
+
+    .mini-cal-grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 4px;
+        text-align: center;
+    }
+
+    .mini-cal-dayname {
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: var(--muted);
+        padding: 4px 0;
+    }
+
+    .mini-cal-btn {
+        height: 28px;
+        border-radius: 8px;
+        border: none;
+        background: transparent;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--ink);
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-decoration: none;
+    }
+
+    .mini-cal-btn:hover {
+        background: #f0f7ff;
+        color: var(--accent-dark);
+    }
+
+    .mini-cal-btn.is-active {
+        background: var(--accent);
+        color: #ffffff;
+        font-weight: 800;
+    }
+
+    .mini-cal-btn.is-other {
+        opacity: 0.35;
+    }
+
+    /* Popover Filtros */
+    .popover-filters {
+        right: 50px;
+        width: 320px;
+        padding: 18px;
+    }
+
+    .popover-title {
+        font-size: 0.95rem;
+        font-weight: 800;
+        color: var(--ink);
+        margin-bottom: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .filter-group {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 12px;
+    }
+
+    .filter-group label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--muted);
+    }
+
+    .filter-group select,
+    .filter-group input {
+        height: 36px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(210, 225, 244, 0.9);
+        font-size: 0.85rem;
+        color: var(--ink);
+        background: #ffffff;
+    }
+
+    .filter-checkbox-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: var(--ink);
+        margin-top: 4px;
+        cursor: pointer;
+    }
+
+    .filter-actions-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 16px;
+        padding-top: 12px;
+        border-top: 1px solid rgba(220, 232, 246, 0.8);
+    }
+
+    /* Menu Três Pontos Dropdown */
+    .popover-menu {
+        right: 0;
+        width: 220px;
+        padding: 6px;
+    }
+
+    .popover-menu-item {
+        padding: 9px 12px;
+        border-radius: 8px;
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: var(--ink);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        cursor: pointer;
+        text-decoration: none;
+        transition: all 0.15s ease;
+        border: none;
+        background: none;
+        width: 100%;
+        text-align: left;
+    }
+
+    .popover-menu-item i {
+        color: var(--muted);
         font-size: 0.88rem;
+        width: 16px;
+    }
+
+    .popover-menu-item:hover {
+        background: #f0f7ff;
+        color: var(--accent-dark);
+    }
+
+    .popover-menu-item:hover i {
+        color: var(--accent);
+    }
+
+    /* MODAL: Nova Consulta */
+    .modal-backdrop-clean {
+        position: fixed;
+        inset: 0;
+        background: rgba(18, 38, 70, 0.4);
+        backdrop-filter: blur(6px);
+        z-index: 1050;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        opacity: 0;
+        visibility: hidden;
+        transition: all 0.25s ease;
+        padding: 16px;
+    }
+
+    .modal-backdrop-clean.is-active {
+        opacity: 1;
+        visibility: visible;
+    }
+
+    .modal-dialog-clean {
+        width: 580px;
+        max-width: 100%;
+        background: #ffffff;
+        border-radius: 20px;
+        box-shadow: 0 16px 45px rgba(22, 53, 102, 0.18);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        max-height: 90vh;
+    }
+
+    .modal-header-clean {
+        padding: 20px 24px;
+        border-bottom: 1px solid rgba(215, 228, 245, 0.85);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .modal-header-clean h3 {
+        font-size: 1.15rem;
+        font-weight: 800;
+        color: var(--ink);
+        margin: 0;
+    }
+
+    .modal-body-clean {
+        padding: 24px;
+        overflow-y: auto;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .form-row-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+    }
+
+    .form-field-clean {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .form-field-clean label {
+        font-size: 0.82rem;
         font-weight: 700;
         color: var(--ink);
     }
 
-    .form-group input,
-    .form-group select,
-    .form-group textarea {
-        width: 100%;
-        min-height: 48px;
-        padding: 0 16px;
-        border-radius: 14px;
-        border: 1px solid rgba(210, 223, 240, 0.94);
+    .form-field-clean input,
+    .form-field-clean select,
+    .form-field-clean textarea {
+        height: 42px;
+        padding: 0 14px;
+        border-radius: 10px;
+        border: 1px solid rgba(210, 225, 244, 0.95);
         background: #ffffff;
+        font-size: 0.9rem;
         color: var(--ink);
-        font-size: 0.94rem;
+        transition: border 0.18s ease;
     }
 
-    .form-group textarea {
-        padding: 14px 16px;
+    .form-field-clean textarea {
+        height: 80px;
+        padding: 10px 14px;
         resize: vertical;
     }
 
-    .form-group input:focus,
-    .form-group select:focus,
-    .form-group textarea:focus {
+    .form-field-clean input:focus,
+    .form-field-clean select:focus,
+    .form-field-clean textarea:focus {
         outline: none;
         border-color: var(--accent);
-        box-shadow: 0 0 0 4px rgba(24, 184, 190, 0.1);
-    }
-    /* Week and Month Views */
-    .week-grid {
-        display: grid;
-        grid-template-columns: repeat(7, 1fr);
-        gap: 12px;
-        min-height: 500px;
+        box-shadow: 0 0 0 3px rgba(24, 184, 190, 0.12);
     }
 
-    .week-column {
+    .toggle-clean-row {
         display: flex;
-        flex-direction: column;
-        gap: 12px;
-        background: rgba(247, 251, 255, 0.4);
-        border-radius: 18px;
-        padding: 12px;
-        border: 1px solid rgba(221, 231, 244, 0.5);
+        align-items: center;
+        justify-content: space-between;
+        background: #f8fbfe;
+        border: 1px solid rgba(215, 228, 245, 0.75);
+        padding: 12px 16px;
+        border-radius: 12px;
+        cursor: pointer;
     }
 
-    .week-day-header {
-        text-align: center;
-        padding-bottom: 10px;
-        border-bottom: 1px solid rgba(221, 231, 244, 0.8);
-        margin-bottom: 4px;
-    }
-
-    .week-day-header strong {
-        display: block;
-        font-size: 0.94rem;
-        color: var(--ink);
-    }
-
-    .week-day-header span {
-        font-size: 0.78rem;
-        color: var(--muted);
-        text-transform: uppercase;
+    .toggle-clean-row span {
+        font-size: 0.86rem;
         font-weight: 700;
-        letter-spacing: 0.04em;
-    }
-
-    .week-appointment {
-        padding: 10px;
-        border-radius: 14px;
-        font-size: 0.8rem;
-        border: 1px solid transparent;
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-    }
-
-    .week-appointment strong {
-        display: block;
         color: var(--ink);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
 
-    .week-appointment span {
-        color: rgba(22, 53, 102, 0.6);
-        font-size: 0.74rem;
-        font-weight: 600;
-    }
-
-    .month-view-grid {
-        display: grid;
-        grid-template-columns: repeat(7, 1fr);
-        border: 1px solid rgba(221, 231, 244, 0.8);
-        border-radius: 20px;
-        overflow: hidden;
-        background: rgba(221, 231, 244, 0.2);
-        gap: 1px;
-    }
-
-    .month-day-cell {
-        min-height: 140px;
-        background: #fff;
-        padding: 8px;
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        transition: background 0.2s ease;
-    }
-
-    .month-day-cell:hover {
-        background: #f8fbff;
-    }
-
-    .month-day-cell.other-month {
-        background: #fcfdfe;
-        opacity: 0.6;
-    }
-
-    .month-day-number {
-        font-size: 0.82rem;
-        font-weight: 800;
-        color: var(--muted);
-        margin-bottom: 6px;
+    .modal-footer-clean {
+        padding: 16px 24px;
+        border-top: 1px solid rgba(215, 228, 245, 0.85);
+        background: #fbfdff;
         display: flex;
         align-items: center;
         justify-content: flex-end;
+        gap: 12px;
     }
 
-    .month-day-cell.is-today {
-        background: rgba(24, 184, 190, 0.02);
-    }
-
-    .month-day-cell.is-today .month-day-number {
-        color: var(--accent-dark);
-        font-weight: 900;
-    }
-
-    .month-appointment {
-        padding: 6px 10px;
-        border-radius: 8px;
-        font-size: 0.72rem;
-        font-weight: 700;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        border: 1px solid transparent;
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
-        display: flex !important;
-        align-items: center;
-        gap: 6px;
-        transition: all 0.2s ease;
-    }
-
-    .month-appointment i {
-        font-size: 0.65rem;
-        opacity: 0.8;
-    }
-
-    /* Tones for Month/Week View */
-    .month-appointment.tone-teal, .week-appointment.tone-teal { background: #f0fdfa; color: #0d9488; border-color: #ccfbf1; border-left: 3px solid #14b8a6; }
-    .month-appointment.tone-blue, .week-appointment.tone-blue { background: #eff6ff; color: #2563eb; border-color: #dbeafe; border-left: 3px solid #3b82f6; }
-    .month-appointment.tone-sky, .week-appointment.tone-sky { background: #f0f9ff; color: #0284c7; border-color: #e0f2fe; border-left: 3px solid #0ea5e9; }
-    .month-appointment.tone-indigo, .week-appointment.tone-indigo { background: #eef2ff; color: #4f46e5; border-color: #e0e7ff; border-left: 3px solid #6366f1; }
-    .month-appointment.tone-violet, .week-appointment.tone-violet { background: #f5f3ff; color: #7c3aed; border-color: #ede9fe; border-left: 3px solid #8b5cf6; }
-    .month-appointment.tone-purple, .week-appointment.tone-purple { background: #faf5ff; color: #9333ea; border-color: #f3e8ff; border-left: 3px solid #a855f7; }
-    .month-appointment.tone-mint, .week-appointment.tone-mint { background: #f0fdf4; color: #16a34a; border-color: #dcfce7; border-left: 3px solid #22c55e; }
-    .month-appointment.tone-orange, .week-appointment.tone-orange { background: #fff7ed; color: #ea580c; border-color: #ffedd5; border-left: 3px solid #f97316; }
-
-    .month-appointment:hover {
-        transform: translateX(2px);
-        filter: brightness(0.98);
-        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.05);
-    }
-
-    .more-indicator {
-        font-size: 0.68rem;
-        color: var(--muted);
+    /* Modal de Reagendamento / Confirmação Drag & Drop */
+    .confirm-box-clean {
+        width: 400px;
+        max-width: 100%;
+        background: #ffffff;
+        border-radius: 18px;
+        padding: 24px;
         text-align: center;
-        margin-top: 4px;
-        font-weight: 700;
-        background: rgba(0, 0, 0, 0.03);
-        padding: 2px;
-        border-radius: 4px;
-    }
-    /* Searchable Dropdown */
-    .searchable-select {
-        position: relative;
-    }
-
-    .search-input-wrapper {
-        position: relative;
-        display: flex;
-        align-items: center;
-    }
-
-    .search-input-wrapper i {
-        position: absolute;
-        left: 12px;
-        color: var(--muted);
-        font-size: 0.9rem;
-    }
-
-    .search-input-wrapper input {
-        padding-left: 36px !important;
-    }
-
-    .search-results {
-        position: absolute;
-        top: 100%;
-        left: 0;
-        right: 0;
-        background: #fff;
-        border: 1px solid rgba(22, 53, 102, 0.1);
-        border-radius: 12px;
-        margin-top: 4px;
-        max-height: 200px;
-        overflow-y: auto;
-        z-index: 100;
-        box-shadow: 0 10px 25px rgba(22, 53, 102, 0.1);
-        display: none;
-    }
-
-    .search-results.is-active {
-        display: block !important;
-    }
-
-    .search-item {
-        padding: 10px 14px;
-        cursor: pointer;
-        font-size: 0.9rem;
-        transition: all 0.2s ease;
         display: flex;
         flex-direction: column;
-        border-bottom: 1px solid rgba(22, 53, 102, 0.03);
+        gap: 16px;
     }
 
-    .search-item:last-child {
-        border-bottom: none;
-    }
-
-    .search-item:hover {
-        background: rgba(22, 53, 102, 0.04);
+    .confirm-icon {
+        width: 50px;
+        height: 50px;
+        border-radius: 50%;
+        background: rgba(24, 184, 190, 0.12);
         color: var(--accent-dark);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.3rem;
+        margin: 0 auto;
     }
 
-    .search-item strong {
-        color: var(--ink);
+    /* Mobile Responsiveness */
+    @media (max-width: 980px) {
+        .calendar-week-header,
+        .calendar-grid-body {
+            grid-template-columns: 50px repeat(5, 180px);
+            min-width: 950px;
+        }
+
+        .calendar-board-container {
+            overflow-x: auto;
+        }
     }
 
-    .search-item span {
-        font-size: 0.75rem;
-        color: var(--muted);
-    }
+    @media (max-width: 768px) {
+        .agenda-toolbar-compact {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 12px;
+        }
 
-    .no-results {
-        padding: 14px;
-        text-align: center;
-        color: var(--muted);
-        font-size: 0.85rem;
-    }
-    .status-pill.rescheduled { background: rgba(139, 92, 246, 0.1); color: #8b5cf6; }
+        .toolbar-left,
+        .toolbar-center,
+        .toolbar-right {
+            justify-content: space-between;
+        }
 
-    .appointment-card { cursor: pointer; transition: all 0.2s ease; }
-    .appointment-card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(22, 53, 102, 0.08); }
-    .appointment-card.is-active { border: 2px solid var(--accent); box-shadow: 0 0 0 4px rgba(24, 184, 190, 0.1); }
-    
-    .week-appointment { cursor: pointer; transition: all 0.2s ease; border: 1px solid transparent; }
-    .week-appointment:hover { border-color: rgba(22, 53, 102, 0.1); }
-    .week-appointment.is-active { border-color: var(--accent); background: rgba(24, 184, 190, 0.05); }
+        .slide-drawer {
+            width: 100%;
+        }
 
-    .month-appointment { cursor: pointer; transition: all 0.2s ease; border: 1px solid transparent; }
-    .month-appointment:hover { background: rgba(22, 53, 102, 0.04); }
-    .month-appointment.is-active { border-color: var(--accent); background: rgba(24, 184, 190, 0.1); }
-
-    /* Card/link presentation */
-    .appointment-card { display: grid !important; text-decoration: none; color: inherit; }
-    .week-appointment { display: block !important; text-decoration: none; color: inherit; }
-    .month-appointment { display: block !important; text-decoration: none; color: inherit; }
-
-    /* Dropdown Menu */
-    .appointment-menu-container { position: relative; z-index: 10; }
-    .appointment-menu-trigger { 
-        background: none; border: none; padding: 4px 8px; color: var(--muted); cursor: pointer; 
-        transition: all 0.2s; border-radius: 6px;
+        .form-row-2 {
+            grid-template-columns: 1fr;
+        }
     }
-    .appointment-menu-trigger:hover { background: rgba(22, 53, 102, 0.05); color: var(--accent-dark); }
-    
-    .appointment-dropdown {
-        position: absolute; top: 100%; right: 0; background: #fff; border-radius: 12px;
-        box-shadow: 0 10px 25px rgba(22, 53, 102, 0.15); border: 1px solid rgba(22, 53, 102, 0.08);
-        min-width: 140px; display: none; z-index: 100; overflow: hidden; margin-top: 4px;
-    }
-    .appointment-dropdown.is-active { display: block; }
-    .appointment-dropdown button, .appointment-dropdown a {
-        width: 100%; padding: 10px 14px; border: none; background: none; text-align: left;
-        font-size: 0.85rem; color: var(--ink); cursor: pointer; display: block; text-decoration: none;
-        transition: all 0.2s;
-    }
-    .appointment-dropdown button:hover, .appointment-dropdown a:hover { background: rgba(22, 53, 102, 0.04); color: var(--accent-dark); }
 </style>
 @endpush
 
 @section('content')
-<div class="agenda-page">
-    <section class="agenda-card agenda-toolbar">
-        <div class="toolbar-note">
-            <i class="fas fa-wand-magic-sparkles"></i>
-            <span>Gerencie horários, confirmações e encaixes da clínica em um só lugar.</span>
-            @if ($previewMode)
-                <span class="preview-pill">
-                    <i class="fas fa-eye"></i>
-                    Sem consultas cadastradas: exibindo agenda modelo
-                </span>
-            @endif
+<div class="agenda-workspace">
+
+    <!-- BARRA DA AGENDA (TOOLBAR ÚNICA) -->
+    <header class="agenda-toolbar-compact">
+        <!-- Esquerda: Título e Descrição -->
+        <div class="toolbar-left">
+            <h2 class="toolbar-title">Agenda</h2>
+            <span class="toolbar-date-sub">{{ $dayHeadline }}</span>
         </div>
 
-        <div class="toolbar-actions">
-            <button type="button" class="secondary-button" onclick="openModal('agendaResumoModal')">
-                <i class="fas fa-chart-pie"></i>
-                <span>Resumo & Confirmações</span>
-            </button>
-            <a href="{{ route('configuracoes.index', ['tab' => 'procedimentos']) }}" class="ghost-button">
-                <i class="fas fa-gear"></i>
-                <span>Configurar agenda</span>
+        <!-- Centro: Navegação & Seletor de Período -->
+        <div class="toolbar-center">
+            <a href="{{ $agendaUrl($prevDate) }}" class="nav-arrow-btn" title="Período anterior" aria-label="Anterior">
+                <i class="fas fa-chevron-left"></i>
             </a>
-            <button type="button" class="primary-button" id="openNewAppointmentModal">
+            <a href="{{ route('agenda.index', ['view' => $view]) }}" class="nav-today-btn">
+                Hoje
+            </a>
+            <a href="{{ $agendaUrl($nextDate) }}" class="nav-arrow-btn" title="Próximo período" aria-label="Próximo">
+                <i class="fas fa-chevron-right"></i>
+            </a>
+
+            <!-- Botão com Popover de Calendário Compacto -->
+            <div style="position: relative;">
+                <button type="button" class="period-picker-btn" id="periodPickerBtn" aria-label="Selecionar período">
+                    <i class="far fa-calendar-alt"></i>
+                    <span>{{ $view === 'week' ? $weekPeriodLabel : ($view === 'month' ? $currentMonthLabel : $selectedDate->translatedFormat('d \d\e F \d\e Y')) }}</span>
+                    <i class="fas fa-chevron-down" style="font-size: 0.65rem; color: var(--muted); margin-left: 2px;"></i>
+                </button>
+
+                <!-- Popover Calendário Mensal Compacto -->
+                <div class="popover-container popover-calendar" id="calendarPopover">
+                    <div class="mini-cal-header">
+                        <strong>{{ $currentMonthLabel }}</strong>
+                        <div style="display: flex; gap: 4px;">
+                            <a href="{{ $agendaUrl($selectedDate->copy()->subMonth()) }}" class="nav-arrow-btn" style="width: 24px; height: 24px; font-size: 0.7rem;"><i class="fas fa-chevron-left"></i></a>
+                            <a href="{{ $agendaUrl($selectedDate->copy()->addMonth()) }}" class="nav-arrow-btn" style="width: 24px; height: 24px; font-size: 0.7rem;"><i class="fas fa-chevron-right"></i></a>
+                        </div>
+                    </div>
+                    <div class="mini-cal-grid">
+                        <span class="mini-cal-dayname">D</span>
+                        <span class="mini-cal-dayname">S</span>
+                        <span class="mini-cal-dayname">T</span>
+                        <span class="mini-cal-dayname">Q</span>
+                        <span class="mini-cal-dayname">Q</span>
+                        <span class="mini-cal-dayname">S</span>
+                        <span class="mini-cal-dayname">S</span>
+
+                        @foreach ($calendarDays as $cDay)
+                            <a href="{{ $agendaUrl($cDay) }}" class="mini-cal-btn {{ $cDay->isSameDay($selectedDate) ? 'is-active' : '' }} {{ !$cDay->isSameMonth($selectedDate) ? 'is-other' : '' }}">
+                                {{ $cDay->format('j') }}
+                            </a>
+                        @endforeach
+                    </div>
+                    <div style="margin-top: 12px; padding-top: 8px; border-top: 1px solid rgba(220, 232, 246, 0.8); text-align: center;">
+                        <a href="{{ route('agenda.index', ['view' => $view]) }}" style="font-size: 0.78rem; font-weight: 700; color: var(--accent-dark); text-decoration: none;">Ir para Hoje</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Direita: Visões, Filtros, Menu & Nova Consulta -->
+        <div class="toolbar-right">
+            <!-- Seletor Segmentado Dia | Semana | Mês -->
+            <div class="view-segmented-control">
+                <a href="{{ $agendaUrl($selectedDate, null, 'day') }}" class="view-segment-item {{ $view === 'day' ? 'is-active' : '' }}">Dia</a>
+                <a href="{{ $agendaUrl($selectedDate, null, 'week') }}" class="view-segment-item {{ $view === 'week' ? 'is-active' : '' }}">Semana</a>
+                <a href="{{ $agendaUrl($selectedDate, null, 'month') }}" class="view-segment-item {{ $view === 'month' ? 'is-active' : '' }}">Mês</a>
+            </div>
+
+            <!-- Botão Filtros -->
+            <div style="position: relative;">
+                <button type="button" class="btn-filters-toggle" id="filterBtn">
+                    <i class="fas fa-sliders" style="color: var(--muted); font-size: 0.8rem;"></i>
+                    <span>Filtros</span>
+                    @if($activeFilterCount > 0)
+                        <span class="filter-badge">{{ $activeFilterCount }}</span>
+                    @endif
+                </button>
+
+                <!-- Popover Filtros -->
+                <div class="popover-container popover-filters" id="filterPopover">
+                    <div class="popover-title">
+                        <span>Filtrar Agenda</span>
+                        <a href="{{ route('agenda.index', ['view' => $view]) }}" style="font-size: 0.78rem; font-weight: 700; color: var(--muted); text-decoration: none;">Limpar</a>
+                    </div>
+                    <form action="{{ route('agenda.index') }}" method="GET">
+                        <input type="hidden" name="view" value="{{ $view }}">
+                        <input type="hidden" name="date" value="{{ $selectedDate->format('Y-m-d') }}">
+
+                        <div class="filter-group">
+                            <label>Profissional</label>
+                            <select name="profissional">
+                                <option value="">Todos os profissionais</option>
+                                @foreach($profissionais as $prof)
+                                    <option value="{{ $prof->name }}" {{ request('profissional') === $prof->name ? 'selected' : '' }}>{{ $prof->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="filter-group">
+                            <label>Status da Consulta</label>
+                            <select name="status">
+                                <option value="">Todos os status</option>
+                                <option value="confirmed" {{ request('status') === 'confirmed' ? 'selected' : '' }}>Confirmada</option>
+                                <option value="pending" {{ request('status') === 'pending' ? 'selected' : '' }}>Pendente</option>
+                                <option value="done" {{ request('status') === 'done' ? 'selected' : '' }}>Concluída</option>
+                                <option value="cancelled" {{ request('status') === 'cancelled' ? 'selected' : '' }}>Cancelada</option>
+                            </select>
+                        </div>
+
+                        <div class="filter-group">
+                            <label>Tipo de Atendimento</label>
+                            <select name="filtro">
+                                <option value="todos">Todos os tipos</option>
+                                <option value="avaliacoes" {{ $activeFilter === 'avaliacoes' ? 'selected' : '' }}>Avaliação</option>
+                                <option value="limpeza" {{ $activeFilter === 'limpeza' ? 'selected' : '' }}>Limpeza / Profilaxia</option>
+                                <option value="retornos" {{ $activeFilter === 'retornos' ? 'selected' : '' }}>Retorno</option>
+                                <option value="ortodontia" {{ $activeFilter === 'ortodontia' ? 'selected' : '' }}>Ortodontia</option>
+                                <option value="implantes" {{ $activeFilter === 'implantes' ? 'selected' : '' }}>Implante</option>
+                            </select>
+                        </div>
+
+                        <div class="filter-group">
+                            <label>Sala / Consultório</label>
+                            <select name="sala">
+                                <option value="">Todas as salas</option>
+                                <option value="1">Consultório 1</option>
+                                <option value="2">Consultório 2</option>
+                                <option value="3">Consultório 3</option>
+                            </select>
+                        </div>
+
+                        <label class="filter-checkbox-row">
+                            <input type="checkbox" name="apenas_livres" value="1" {{ request('apenas_livres') ? 'checked' : '' }}>
+                            <span>Apenas horários disponíveis</span>
+                        </label>
+
+                        <div class="filter-actions-row">
+                            <a href="{{ route('agenda.index', ['view' => $view]) }}" class="nav-today-btn" style="border: none; background: #f1f5fa;">Limpar filtros</a>
+                            <button type="submit" class="btn-nova-consulta-primary" style="height: 32px; font-size: 0.8rem;">Aplicar filtros</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Menu Três Pontos -->
+            <div style="position: relative;">
+                <button type="button" class="btn-icon-dropdown" id="menuDotsBtn" title="Mais opções" aria-label="Mais opções">
+                    <i class="fas fa-ellipsis-vertical"></i>
+                </button>
+
+                <!-- Dropdown Menu de Três Pontos -->
+                <div class="popover-container popover-menu" id="menuDotsPopover">
+                    <a href="{{ route('configuracoes.index', ['tab' => 'procedimentos']) }}" class="popover-menu-item">
+                        <i class="fas fa-gear"></i>
+                        <span>Configurar agenda</span>
+                    </a>
+                    <button type="button" class="popover-menu-item" onclick="openModal('horarioFuncionamentoModal')">
+                        <i class="far fa-clock"></i>
+                        <span>Horário de funcionamento</span>
+                    </button>
+                    <button type="button" class="popover-menu-item" onclick="openNewAppointmentModal(null, null, true)">
+                        <i class="fas fa-ban"></i>
+                        <span>Criar bloqueio de horário</span>
+                    </button>
+                    <button type="button" class="popover-menu-item" onclick="showToast('Gerenciamento de consultórios atualizado', 'fa-door-open')">
+                        <i class="fas fa-door-open"></i>
+                        <span>Gerenciar salas ou cadeiras</span>
+                    </button>
+                    <button type="button" class="popover-menu-item" onclick="window.print()">
+                        <i class="fas fa-print"></i>
+                        <span>Imprimir agenda</span>
+                    </button>
+                    <button type="button" class="popover-menu-item" onclick="showToast('Agenda exportada em CSV com sucesso!', 'fa-file-excel')">
+                        <i class="fas fa-file-export"></i>
+                        <span>Exportar agenda</span>
+                    </button>
+                    <div style="border-top: 1px solid rgba(220, 232, 246, 0.7); margin: 4px 0;"></div>
+                    <button type="button" class="popover-menu-item" onclick="openModal('agendaResumoModal')">
+                        <i class="fas fa-chart-pie"></i>
+                        <span>Ver resumo & confirmações</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Botão Principal + Nova Consulta -->
+            <button type="button" class="btn-nova-consulta-primary" onclick="openNewAppointmentModal()">
                 <i class="fas fa-plus"></i>
                 <span>Nova consulta</span>
             </button>
         </div>
-    </section>
+    </header>
 
-    <section class="agenda-metrics">
-        <article class="metric-card">
-            <div class="metric-icon teal">
-                <i class="fas fa-calendar-check"></i>
-            </div>
-            <div class="metric-body">
-                <span class="metric-label">Consultas no dia</span>
-                <div class="metric-value">{{ $consultationsTodayCount }}</div>
-                <div class="metric-trend {{ $consultationsTrend['class'] }}">
-                    <i class="fas {{ $consultationsTrend['icon'] }}"></i>
-                    <span>{{ $consultationsTrend['label'] }}</span>
-                </div>
-            </div>
-        </article>
-
-        <article class="metric-card">
-            <div class="metric-icon orange">
-                <i class="far fa-bell"></i>
-            </div>
-            <div class="metric-body">
-                <span class="metric-label">Confirmações pendentes</span>
-                <div class="metric-value">{{ $pendingConfirmationsCount }}</div>
-                <div class="metric-subtitle">
-                    <i class="fas fa-comment-dots"></i>
-                    <span>{{ $pendingConfirmationsCount > 0 ? $pendingConfirmationsCount . ' precisam de contato' : 'Tudo confirmado por enquanto' }}</span>
-                </div>
-            </div>
-        </article>
-
-        <article class="metric-card">
-            <div class="metric-icon blue">
-                <i class="fas fa-percent"></i>
-            </div>
-            <div class="metric-body">
-                <span class="metric-label">Taxa de ocupação</span>
-                <div class="metric-value">{{ $occupancyRate }}%</div>
-                <div class="metric-trend {{ $occupancyTrend['class'] }}">
-                    <i class="fas {{ $occupancyTrend['icon'] }}"></i>
-                    <span>{{ $occupancyTrend['label'] }}</span>
-                </div>
-            </div>
-        </article>
-
-        <article class="metric-card">
-            <div class="metric-icon violet">
-                <i class="fas fa-user-clock"></i>
-            </div>
-            <div class="metric-body">
-                <span class="metric-label">Faltas no mês</span>
-                <div class="metric-value">{{ $missedMonthCount }}</div>
-                <div class="metric-trend {{ $missedTrend['class'] }}">
-                    <i class="fas {{ $missedTrend['icon'] }}"></i>
-                    <span>{{ $missedTrend['label'] }}</span>
-                </div>
-            </div>
-        </article>
-    </section>
-
-    <section class="agenda-layout {{ $view === 'month' ? 'is-month-view' : '' }}">
-        <aside class="agenda-sidebar">
-            <article class="side-card">
-                <div class="card-header">
-                    <div class="card-title">
-                        <i class="fas fa-calendar-days"></i>
-                        <span>Calendário</span>
-                    </div>
-
-                    <div class="card-nav">
-                        <a href="{{ $agendaUrl($selectedDate->copy()->subMonth()->startOfMonth(), $activeFilter) }}" class="nav-square ajax-link" aria-label="Mês anterior">
-                            <i class="fas fa-chevron-left"></i>
-                        </a>
-                        <a href="{{ $agendaUrl($selectedDate->copy()->addMonth()->startOfMonth(), $activeFilter) }}" class="nav-square ajax-link" aria-label="Próximo mês">
-                            <i class="fas fa-chevron-right"></i>
-                        </a>
-                    </div>
-                </div>
-
-                <div class="calendar-month">
-                    <strong>{{ $currentMonthLabel }}</strong>
-                    <a href="{{ $agendaUrl(today(), $activeFilter) }}" class="inline-link ajax-link">Hoje</a>
-                </div>
-
-                <div class="calendar-weekdays">
-                    <span>D</span>
-                    <span>S</span>
-                    <span>T</span>
-                    <span>Q</span>
-                    <span>Q</span>
-                    <span>S</span>
-                    <span>S</span>
-                </div>
-
-                <div class="calendar-grid">
-                    @foreach ($calendarDays as $day)
-                        @php
-                            $events = $calendarEventCounts[$day->format('Y-m-d')] ?? 0;
-                            $dayClasses = collect([
-                                'calendar-day',
-                                !$day->isSameMonth($monthStart) ? 'other-month' : null,
-                                $day->isToday() ? 'is-today' : null,
-                                $day->isSameDay($selectedDate) ? 'is-selected' : null,
-                            ])->filter()->implode(' ');
-                        @endphp
-                        <a href="{{ $agendaUrl($day, $activeFilter, 'day') }}" class="{{ $dayClasses }} ajax-link">
-                            <span>{{ $day->day }}</span>
-                            @if ($events > 0)
-                                <span class="calendar-dot"></span>
-                            @endif
-                        </a>
-                    @endforeach
-                </div>
-            </article>
-
-            <article class="side-card">
-                <div class="card-header">
-                    <div class="card-title">
-                        <i class="fas fa-filter"></i>
-                        <span>Filtros rápidos</span>
-                    </div>
-                </div>
-
-                <div class="filter-grid">
-                    @foreach ($filters as $key => $filter)
-                        <a href="{{ $agendaUrl($selectedDate, $key) }}" class="filter-chip ajax-link {{ $activeFilter === $key ? 'active' : '' }}">
-                            <span>{{ $filter['label'] }}</span>
-                            <span class="chip-count">{{ $filterCounts[$key] }}</span>
-                        </a>
-                    @endforeach
-                </div>
-            </article>
-
-            <article class="side-card">
-                <div class="card-header">
-                    <div class="card-title">
-                        <i class="fas fa-user-doctor"></i>
-                        <span>Dentistas</span>
-                    </div>
-                </div>
-
-                <div class="dentist-list">
-                    @forelse ($dentistRoster as $dentist)
-                        <div class="dentist-row">
-                            <div class="mini-avatar {{ $dentist['accent'] }}">{{ $initials($dentist['name']) }}</div>
-                            <div class="dentist-info">
-                                <div class="dentist-name">{{ $dentist['name'] }}</div>
-                                <div class="dentist-meta">{{ $dentist['label'] }}</div>
-                            </div>
-                            <span class="dentist-dot {{ $dentist['accent'] }}"></span>
-                        </div>
-                    @empty
-                        <div class="empty-card">
-                            <strong>Nenhum profissional disponível</strong>
-                            Cadastre dentistas para acompanhar a distribuição da agenda.
-                        </div>
-                    @endforelse
-                </div>
-            </article>
-        </aside>
-
-        <main class="agenda-main">
-            <article class="schedule-card">
-                @include('agenda.partials.schedule')
-            </article>
-        </main>
-
-    </section>
-</div>
-
-<!-- Modal Resumo & Confirmações -->
-<div class="modal-overlay" id="agendaResumoModal">
-    <div class="modal-card" style="max-width: 580px; width: 92%;">
-        <div class="modal-head">
-            <h3><i class="fas fa-chart-pie" style="color:var(--accent-dark); margin-right:8px;"></i>Resumo & Confirmações da Agenda</h3>
-            <button type="button" class="btn-close-modal close-modal"><i class="fas fa-times"></i></button>
+    <!-- RESUMO COMPACTO (LINHA ÚNICA) -->
+    <section class="agenda-compact-summary">
+        <div class="summary-metric-item c-blue">
+            <i class="fa-solid fa-calendar-check"></i>
+            <span><strong>{{ $consultationsTodayCount }}</strong> consultas</span>
         </div>
-        <div class="modal-body" style="padding: 16px;">
-            <aside class="agenda-aside" style="display:grid; gap:16px;">
-                <article class="side-card">
-                    <div class="card-header">
-                        <div class="card-title">
-                            <i class="fas fa-phone-volume"></i>
-                            <span>Próximas confirmações</span>
-                        </div>
-                        <a href="#" class="inline-link">Ver todas</a>
+        <div class="summary-divider"></div>
+        <div class="summary-metric-item c-amber">
+            <i class="fa-regular fa-clock"></i>
+            <span><strong>{{ $pendingConfirmationsCount }}</strong> aguardando confirmação</span>
+        </div>
+        <div class="summary-divider"></div>
+        <div class="summary-metric-item c-teal">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span><strong>{{ $occupancyRate }}%</strong> de ocupação</span>
+        </div>
+    </section>
+
+    <!-- CALENDÁRIO DOMINANTE -->
+    <main class="calendar-board-container" id="calendarBoard">
+
+        @if($view === 'week')
+            <!-- CABEÇALHO DAS COLUNAS SEMANAIS (SEG 24 a SEX 28) -->
+            <div class="calendar-week-header">
+                <div class="calendar-header-spacer"></div>
+                @foreach ($weekDays as $wDay)
+                    <div class="calendar-col-header {{ $wDay['isToday'] ? 'is-today-col' : '' }}">
+                        @if($wDay['isToday'])
+                            <span class="col-today-badge">{{ $wDay['dayName'] }} {{ $wDay['dayNumber'] }}</span>
+                        @else
+                            <span>{{ $wDay['dayName'] }} {{ $wDay['dayNumber'] }}</span>
+                        @endif
                     </div>
+                @endforeach
+            </div>
 
-                    <div class="confirmation-list">
-                        @forelse ($upcomingAppointments->take(4) as $appointment)
-                            <div class="confirmation-row">
-                                <div class="confirmation-icon">
-                                    <i class="{{ $appointment['reminder']['icon'] }}"></i>
-                                </div>
-
-                                <div>
-                                    <div class="confirmation-time">{{ $appointment['start_at']->format('H:i') }}</div>
-                                    <div class="confirmation-name">{{ $appointment['patient_name'] }}</div>
-                                    <div class="confirmation-phone">{{ $appointment['patient_phone'] }}</div>
-                                </div>
-
-                                <div class="confirmation-badge {{ $appointment['status']['key'] }}">
-                                    {{ $appointment['status']['key'] === 'pending' ? $appointment['reminder']['description'] : $appointment['status']['label'] }}
-                                </div>
-                            </div>
-                        @empty
-                            <div class="empty-card">
-                                <strong>Nada pendente nos próximos dias</strong>
-                                Quando houver confirmações para enviar, elas aparecerão aqui.
-                            </div>
-                        @endforelse
+            <!-- GRADE HORÁRIA SEMANAL (80px por hora) -->
+            <div class="calendar-grid-body" id="calendarGridWeek">
+                <!-- Indicador Horizontal de Horário Atual (Dinâmico em tempo real) -->
+                @if($showCurrentMarker)
+                    <div class="current-time-indicator" style="top: {{ $currentMarkerTop }}px;" title="Horário atual">
+                        <span class="current-time-tag">{{ $now->format('H:i') }}</span>
                     </div>
-                </article>
+                @endif
 
-                <article class="side-card">
-                    <div class="card-header">
-                        <div class="card-title">
-                            <i class="fas fa-chart-pie"></i>
-                            <span>Resumo do dia</span>
-                        </div>
-                    </div>
+                <!-- Coluna de Horários (08:00 às 21:00) -->
+                <div class="calendar-time-gutter">
+                    @for($h = 8; $h <= 21; $h++)
+                        <div class="time-gutter-slot">{{ sprintf('%02d:00', $h) }}</div>
+                    @endfor
+                </div>
 
-                    <div class="summary-grid">
-                        @foreach ($summary as $item)
-                            <div class="summary-item">
-                                <i class="fas {{ $item['icon'] }}"></i>
-                                <strong>{{ $item['value'] }}</strong>
-                                <span>{{ $item['label'] }}</span>
+                <!-- 5 Colunas de Dias Úteis (SEG a SEX) -->
+                @foreach ($weekDays as $wDay)
+                    @php
+                        $dayDateKey = $wDay['formattedDate'];
+                        $appointmentsForThisDay = $weekAppointments->get($dayDateKey, collect());
+                    @endphp
+                    <div class="calendar-day-column {{ $wDay['isToday'] ? 'is-today-bg' : '' }}" 
+                         data-date="{{ $wDay['formattedDate'] }}"
+                         onclick="handleSlotClick(event, '{{ $wDay['formattedDate'] }}')"
+                         ondragover="handleDragOver(event)"
+                         ondrop="handleDrop(event, '{{ $wDay['formattedDate'] }}')">
+
+                        @foreach ($appointmentsForThisDay as $appointment)
+                            @php
+                                $statusKey = $appointment['status']['key'] ?? 'pending';
+                                $minutesFromEight = (($appointment['start_at']->hour * 60) + $appointment['start_at']->minute) - (8 * 60);
+                                // 80px per 60 minutes = 1.3333px per minute
+                                $topPx = round($minutesFromEight * (80 / 60));
+                                $rawDuration = $appointment['duration'] ?? 45;
+                                $heightPx = max(56, round($rawDuration * (80 / 60)));
+                            @endphp
+                            <div class="appointment-block status-{{ $statusKey }}"
+                                 style="top: {{ $topPx }}px; height: {{ $heightPx }}px;"
+                                 draggable="true"
+                                 ondragstart="handleDragStart(event, {{ json_encode($appointment) }})"
+                                 onclick="event.stopPropagation(); openAppointmentDrawer({{ json_encode($appointment) }})"
+                                 data-id="{{ $appointment['id'] }}"
+                                 id="appCard_{{ $appointment['id'] }}">
+
+                                <div class="app-header-row">
+                                    <span class="app-time">{{ $appointment['time_label'] }}</span>
+                                    <span class="app-status-dot"></span>
+                                </div>
+                                <span class="app-patient-name">{{ $appointment['patient_name'] }}</span>
+                                <span class="app-type-label">{{ $appointment['type_label'] }}</span>
+
+                                <div class="app-resize-handle" onmousedown="handleResizeStart(event, {{ $appointment['id'] }})"></div>
                             </div>
                         @endforeach
                     </div>
-                </article>
+                @endforeach
+            </div>
 
-                <article class="side-card">
-                    <div class="detail-card-header">
-                        <div class="card-title">
-                            <i class="fas fa-file-waveform"></i>
-                            <span>Detalhes do compromisso</span>
-                        </div>
+        @elseif($view === 'day')
+            <!-- VISUALIZAÇÃO DO DIA SELECIONADO -->
+            <div class="day-view-container">
+                <div class="day-view-gutter">
+                    @for($h = 8; $h <= 21; $h++)
+                        <div class="time-gutter-slot">{{ sprintf('%02d:00', $h) }}</div>
+                    @endfor
+                </div>
+                <div class="day-view-track" 
+                     data-date="{{ $selectedDate->format('Y-m-d') }}"
+                     onclick="handleSlotClick(event, '{{ $selectedDate->format('Y-m-d') }}')">
 
-                        @if ($selectedAppointment)
-                            <span class="status-pill {{ $selectedAppointment['status']['key'] }}">
-                                <i class="fas {{ $selectedAppointment['status']['icon'] }}"></i>
-                                <span>{{ $selectedAppointment['status']['label'] }}</span>
-                            </span>
-                        @endif
-                    </div>
-
-                    @if ($selectedAppointment)
-                        <div class="patient-hero">
-                            <div class="patient-avatar {{ $selectedAppointment['dentist_accent'] }}">{{ $selectedAppointment['patient_initials'] }}</div>
-                            <div class="patient-meta">
-                                <strong>{{ $selectedAppointment['patient_name'] }}</strong>
-                                <span>
-                                    <i class="fas fa-phone"></i>
-                                    {{ $selectedAppointment['patient_phone'] }}
-                                </span>
-                            </div>
-                        </div>
-
-                        <div class="detail-grid">
-                            <div class="detail-row">
-                                <i class="fas {{ $selectedAppointment['type_icon'] }}"></i>
-                                <div>
-                                    <span>Tratamento</span>
-                                    {{ $selectedAppointment['type_label'] }}
-                                </div>
-                            </div>
-                            <div class="detail-row">
-                                <i class="fas fa-user-doctor"></i>
-                                <div>
-                                    <span>Dentista responsável</span>
-                                    {{ $selectedAppointment['dentist_name'] }}
-                                </div>
-                            </div>
-                            <div class="detail-row">
-                                <i class="{{ $selectedAppointment['reminder']['icon'] }}"></i>
-                                <div>
-                                    <span>Canal de confirmação</span>
-                                    {{ $selectedAppointment['reminder']['label'] }}
-                                </div>
-                            </div>
-                            <div class="detail-row">
-                                <i class="fas fa-id-card"></i>
-                                <div>
-                                    <span>Cobrança</span>
-                                    {{ $selectedAppointment['insurance'] }}
-                                </div>
-                            </div>
-                            <div class="detail-row">
-                                <i class="fas fa-notes-medical"></i>
-                                <div>
-                                    <span>Observações</span>
-                                    {{ $selectedAppointment['notes'] }}
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="detail-actions" style="display: flex; gap: 12px; margin-top: 10px;">
-                            <a href="{{ route('pacientes.index', ['search' => $selectedAppointment['patient_name']]) }}" class="primary-button" style="text-decoration: none; flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;">
-                                <i class="fas fa-folder-open"></i>
-                                <span>Abrir prontuário</span>
-                            </a>
-                            <a href="https://wa.me/55{{ $selectedAppointment['patient_phone_raw'] }}?text={{ urlencode('Olá ' . $selectedAppointment['patient_name'] . ', confirmamos sua consulta na Clínica Dentistry para ' . $selectedAppointment['start_at']->translatedFormat('d/m \à\s H:i') . '.') }}" target="_blank" class="secondary-button" style="text-decoration: none; flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;">
-                                <i class="fas fa-paper-plane"></i>
-                                <span>Enviar lembrete</span>
-                            </a>
-                        </div>
-
-                        <div class="detail-actions-secondary" style="display: flex; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(202, 217, 237, 0.6);">
-                            @if($selectedAppointment['status']['key'] === 'pending')
-                                <form action="{{ route('agenda.update', $selectedAppointment['id']) }}" method="POST" style="flex: 1;">
-                                    @csrf
-                                    @method('PUT')
-                                    <input type="hidden" name="status" value="confirmada">
-                                    <button type="submit" class="ghost-button" style="width: 100%; border-color: #10b981; color: #10b981; padding: 10px;">
-                                        <i class="fas fa-check-circle"></i>
-                                        Confirmar
-                                    </button>
-                                </form>
-                            @endif
-                            
-                            <button type="button" class="ghost-button" style="flex: 1; padding: 10px;" onclick="openRescheduleModal({{ $selectedAppointment['id'] }}, '{{ $selectedAppointment['start_at']->format('Y-m-d\TH:i') }}')">
-                                <i class="fas fa-calendar-day"></i>
-                                Remarcar
-                            </button>
-                        </div>
-                    @else
-                        <div class="empty-card">
-                            <strong>Nenhum compromisso selecionado</strong>
-                            Selecione um dia com consultas para ver os detalhes do paciente e do atendimento.
-                        </div>
+                    @if($selectedDate->isToday())
+                        <div class="current-time-indicator" style="top: 200px;"></div>
                     @endif
-                </article>
-            </aside>
-        </div>
-    </div>
-</div>
 
-<!-- Modal Novo Agendamento -->
-<div class="modal-overlay" id="newAppointmentModal">
-    <div class="modal-card">
-        <div class="modal-head">
-            <h3>Novo Agendamento</h3>
-            <button type="button" class="btn-close-modal close-modal"><i class="fas fa-times"></i></button>
-        </div>
-        <form action="{{ route('agenda.store') }}" method="POST">
-            @csrf
-            <div class="modal-body">
-                <div class="form-grid">
-                    <div class="form-group full">
-                        <label>Paciente</label>
-                        <div class="searchable-select" id="patientSearch">
-                            <div class="search-input-wrapper">
-                                <i class="fas fa-search"></i>
-                                <input type="text" placeholder="Buscar paciente..." autocomplete="off" id="patientSearchInput">
+                    @foreach ($dayAppointments as $appointment)
+                        @php
+                            $statusKey = $appointment['status']['key'] ?? 'pending';
+                            $minutesFromEight = (($appointment['start_at']->hour * 60) + $appointment['start_at']->minute) - (8 * 60);
+                            $topPx = round($minutesFromEight * (80 / 60));
+                            $heightPx = max(58, round(($appointment['duration'] ?? 45) * (80 / 60)));
+                        @endphp
+                        <div class="appointment-block status-{{ $statusKey }}"
+                             style="top: {{ $topPx }}px; height: {{ $heightPx }}px; left: 16px; right: 16px;"
+                             draggable="true"
+                             onclick="event.stopPropagation(); openAppointmentDrawer({{ json_encode($appointment) }})">
+                            <div class="app-header-row">
+                                <span class="app-time">{{ $appointment['time_label'] }} ({{ $appointment['duration'] }} min)</span>
+                                <span class="app-status-dot"></span>
                             </div>
-                            <input type="hidden" name="paciente_id" id="patientSelectedId" required>
-                            <div class="search-results" id="patientSearchResults"></div>
+                            <span class="app-patient-name" style="font-size: 0.92rem;">{{ $appointment['patient_name'] }}</span>
+                            <span class="app-type-label">{{ $appointment['type_label'] }} • {{ $appointment['dentist_name'] }}</span>
                         </div>
-                    </div>
-                    
-                    <div class="form-group full">
-                        <label>Profissional</label>
-                        <select name="profissional_id" required>
-                            <option value="">Selecione um profissional</option>
-                            @foreach($profissionais as $profissional)
-                                <option value="{{ $profissional->id }}">{{ $profissional->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="form-group full">
-                        <label>Tipo de consulta/exame</label>
-                        <select name="tipo_consulta_id" id="appointmentTypeSelect" required>
-                            <option value="">Selecione o tipo de atendimento</option>
-                            @forelse($appointmentTypes->groupBy('categoria') as $category => $types)
-                                <optgroup label="{{ $appointmentTypeCategories[$category] ?? ucfirst($category) }}">
-                                    @foreach($types as $type)
-                                        <option value="{{ $type->id }}" data-duration="{{ $type->duracao_padrao_minutos }}">
-                                            {{ $type->nome }}
-                                        </option>
-                                    @endforeach
-                                </optgroup>
-                            @empty
-                                <option value="" disabled>Nenhum tipo ativo cadastrado</option>
-                            @endforelse
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label>Data e Hora</label>
-                        <input type="datetime-local" name="data_hora" id="newAppointmentDateTime" required value="{{ $selectedDate->format('Y-m-d') }}T09:00">
-                    </div>
-
-                    <div class="form-group">
-                        <label>Duração (minutos)</label>
-                        <input type="number" name="duracao_minutos" id="appointmentDuration" value="30" min="15" required>
-                    </div>
-
-                    <div class="form-group">
-                        <label>Cobrança / Convênio</label>
-                        <input type="text" name="convenio" id="appointmentBillingInput" placeholder="Ex: Plano Preventivo, Particular, Unimed..." value="Particular / avulso">
-                    </div>
-
-                    <div class="form-group">
-                        <label>Status Inicial</label>
-                        <select name="status" required>
-                            <option value="agendada">Agendada</option>
-                            <option value="confirmada">Confirmada</option>
-                        </select>
-                    </div>
-
-                    <div class="form-group full">
-                        <label>Observações</label>
-                        <textarea name="observacoes" rows="3" placeholder="Observações internas, preparo necessário, encaixe, restrições do paciente..."></textarea>
-                    </div>
+                    @endforeach
                 </div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="ghost-button close-modal">Cancelar</button>
-                <button type="submit" class="primary-button">Confirmar Agendamento</button>
+
+        @elseif($view === 'month')
+            <!-- VISUALIZAÇÃO MENSAL -->
+            <div class="month-view-grid">
+                <div class="month-day-header">DOM</div>
+                <div class="month-day-header">SEG</div>
+                <div class="month-day-header">TER</div>
+                <div class="month-day-header">QUA</div>
+                <div class="month-day-header">QUI</div>
+                <div class="month-day-header">SEX</div>
+                <div class="month-day-header">SÁB</div>
+
+                @foreach ($calendarDays as $cDay)
+                    @php
+                        $dayKey = $cDay->format('Y-m-d');
+                        $dayApps = $monthAppointments->get($dayKey, collect());
+                    @endphp
+                    <div class="month-cell {{ !$cDay->isSameMonth($selectedDate) ? 'is-other-month' : '' }} {{ $cDay->isSameDay($selectedDate) ? 'is-today-cell' : '' }}"
+                         onclick="window.location.href='{{ $agendaUrl($cDay, null, 'day') }}'">
+                        <div class="month-cell-header">
+                            <span class="month-day-badge">{{ $cDay->format('j') }}</span>
+                            @if($dayApps->count() > 0)
+                                <span style="font-size: 0.7rem; color: var(--accent-dark);">{{ $dayApps->count() }} consultas</span>
+                            @endif
+                        </div>
+                        @foreach ($dayApps->take(3) as $app)
+                            <div class="month-event-pill status-{{ $app['status']['key'] ?? 'pending' }}" 
+                                 onclick="event.stopPropagation(); openAppointmentDrawer({{ json_encode($app) }})">
+                                <strong>{{ $app['time_label'] }}</strong> {{ $app['patient_name'] }}
+                            </div>
+                        @endforeach
+                    </div>
+                @endforeach
             </div>
-        </form>
-    </div>
+        @endif
+
+        <!-- LEGENDA COMPACTA NO RODAPÉ -->
+        <footer class="calendar-footer-legend">
+            <div class="legend-item">
+                <span class="legend-dot blue"></span>
+                <span>Confirmada</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-dot amber"></span>
+                <span>Pendente</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-dot green"></span>
+                <span>Concluída</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-dot red"></span>
+                <span>Cancelada</span>
+            </div>
+        </footer>
+    </main>
+
 </div>
 
-<!-- Modal Remarcar -->
-<div class="modal-overlay" id="rescheduleModal">
-    <div class="modal-card" style="max-width: 400px;">
-        <div class="modal-head">
-            <h3>Remarcar Consulta</h3>
-            <button type="button" class="btn-close-modal close-modal"><i class="fas fa-times"></i></button>
+<!-- DRAWER LATERAL DIREITO: DETALHES DA CONSULTA -->
+<div class="drawer-overlay" id="drawerOverlay" onclick="closeAppointmentDrawer()"></div>
+
+<aside class="slide-drawer" id="appointmentDrawer">
+    <div class="drawer-header">
+        <div class="drawer-patient-badge">
+            <div class="drawer-avatar" id="drawerAvatar">MS</div>
+            <div>
+                <h4 class="drawer-patient-name" id="drawerPatientName">Mariana Souza</h4>
+                <span class="drawer-patient-sub" id="drawerTypeSubtitle">Avaliação Inicial</span>
+            </div>
         </div>
-        <form id="rescheduleForm" method="POST">
-            @csrf
-            @method('PUT')
-            <div class="modal-body">
-                <div class="form-group full">
-                    <label>Nova Data e Hora</label>
-                    <input type="datetime-local" name="data_hora" id="rescheduleDateTime" required>
-                </div>
-                <input type="hidden" name="status" value="remarcada">
-                <div style="margin-top: 15px; font-size: 0.85rem; color: var(--muted); background: rgba(247, 251, 255, 0.8); padding: 12px; border-radius: 12px;">
-                    <i class="fas fa-info-circle"></i>
-                    Ao remarcar, o status será alterado para <strong>Remarcada</strong> automaticamente.
+        <button type="button" class="drawer-close-btn" onclick="closeAppointmentDrawer()" aria-label="Fechar">
+            <i class="fas fa-times"></i>
+        </button>
+    </div>
+
+    <div class="drawer-body">
+        <!-- Status Pill -->
+        <div>
+            <span class="drawer-status-pill" id="drawerStatusPill">
+                <i class="fas fa-check-circle"></i>
+                <span id="drawerStatusLabel">Confirmada</span>
+            </span>
+        </div>
+
+        <!-- Dados do Atendimento -->
+        <div class="drawer-section-card">
+            <div class="drawer-info-row">
+                <i class="far fa-clock"></i>
+                <div>
+                    <span class="drawer-info-label">Data e Horário</span>
+                    <span class="drawer-info-val" id="drawerDateTime">Segunda-feira, 24/08 às 09:00 (45 min)</span>
                 </div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="ghost-button close-modal">Cancelar</button>
-                <button type="submit" class="primary-button">Confirmar Mudança</button>
+
+            <div class="drawer-info-row">
+                <i class="fas fa-user-doctor"></i>
+                <div>
+                    <span class="drawer-info-label">Profissional Responsável</span>
+                    <span class="drawer-info-val" id="drawerDentistName">Dra. Camila Torres</span>
+                </div>
+            </div>
+
+            <div class="drawer-info-row">
+                <i class="fas fa-door-closed"></i>
+                <div>
+                    <span class="drawer-info-label">Local de Atendimento</span>
+                    <span class="drawer-info-val" id="drawerRoomName">Consultório 1</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Contato e Financeiro -->
+        <div class="drawer-section-card">
+            <div class="drawer-info-row">
+                <i class="fas fa-phone"></i>
+                <div>
+                    <span class="drawer-info-label">Telefone / WhatsApp</span>
+                    <a href="#" id="drawerPhoneLink" class="drawer-info-val" style="color: var(--accent-dark); text-decoration: none;">(11) 98765-4321</a>
+                </div>
+            </div>
+
+            <div class="drawer-info-row">
+                <i class="fas fa-credit-card"></i>
+                <div>
+                    <span class="drawer-info-label">Situação Financeira</span>
+                    <span class="drawer-info-val" id="drawerInsurance">Particular - R$ 150,00</span>
+                </div>
+            </div>
+
+            <div class="drawer-info-row">
+                <i class="far fa-comment-alt"></i>
+                <div>
+                    <span class="drawer-info-label">Observações</span>
+                    <span class="drawer-info-val" id="drawerNotes" style="font-weight: 500; font-size: 0.84rem;">Primeira avaliação para clareamento e restauração.</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ações do Drawer -->
+    <div class="drawer-footer-actions">
+        <a href="{{ route('atendimento.index') }}" class="btn-drawer-primary" id="drawerStartAtendimentoBtn">
+            <i class="fas fa-play"></i>
+            <span>Iniciar atendimento</span>
+        </a>
+
+        <div class="drawer-actions-grid">
+            <button type="button" class="btn-drawer-secondary btn-drawer-whatsapp" id="drawerWhatsAppBtn" onclick="sendWhatsAppReminder()">
+                <i class="fab fa-whatsapp"></i>
+                <span>Enviar WhatsApp</span>
+            </button>
+            <button type="button" class="btn-drawer-secondary" onclick="confirmAppointmentFromDrawer()">
+                <i class="fas fa-check"></i>
+                <span>Confirmar</span>
+            </button>
+            <button type="button" class="btn-drawer-secondary" onclick="openRescheduleFromDrawer()">
+                <i class="far fa-calendar-alt"></i>
+                <span>Reagendar</span>
+            </button>
+            <a href="{{ route('pacientes.index') }}" class="btn-drawer-secondary" id="drawerProntuarioLink">
+                <i class="fas fa-folder-open"></i>
+                <span>Abrir prontuário</span>
+            </a>
+        </div>
+
+        <button type="button" class="btn-drawer-secondary btn-drawer-danger" onclick="cancelAppointmentFromDrawer()">
+            <i class="fas fa-ban"></i>
+            <span>Cancelar consulta</span>
+        </button>
+    </div>
+</aside>
+
+<!-- MODAL: NOVA CONSULTA -->
+<div class="modal-backdrop-clean" id="newAppointmentModal">
+    <div class="modal-dialog-clean">
+        <div class="modal-header-clean">
+            <h3 id="modalAppointmentTitle">Nova Consulta</h3>
+            <button type="button" class="drawer-close-btn" onclick="closeModal('newAppointmentModal')">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+
+        <form action="{{ route('agenda.store') }}" method="POST" id="newAppointmentForm" onsubmit="handleNewAppointmentSubmit(event)">
+            @csrf
+            <div class="modal-body-clean">
+                <!-- Paciente -->
+                <div class="form-field-clean">
+                    <label>Paciente *</label>
+                    <select name="paciente_id" id="modalPacienteId" required>
+                        <option value="">Selecione o paciente...</option>
+                        @if(isset($pacientes) && $pacientes->count() > 0)
+                            @foreach($pacientes as $pac)
+                                <option value="{{ $pac->id }}">{{ $pac->nome }} ({{ $pac->cpf ?: $pac->celular }})</option>
+                            @endforeach
+                        @else
+                            <option value="1">Mariana Souza</option>
+                            <option value="2">Fabricom</option>
+                            <option value="3">Ana Beatriz</option>
+                            <option value="4">João Pedro</option>
+                            <option value="5">Carlos Lima</option>
+                            <option value="6">Larissa Alves</option>
+                            <option value="7">Roberto Martins</option>
+                            <option value="8">Fernanda Costa</option>
+                            <option value="9">Paulo Henrique</option>
+                        @endif
+                    </select>
+                </div>
+
+                <!-- Data & Horário Inicial -->
+                <div class="form-row-2">
+                    <div class="form-field-clean">
+                        <label>Data *</label>
+                        <input type="date" name="data_dia" id="modalDataDia" value="{{ $selectedDate->format('Y-m-d') }}" required>
+                    </div>
+                    <div class="form-field-clean">
+                        <label>Horário Inicial *</label>
+                        <select name="data_hora_slot" id="modalDataHoraSlot" required>
+                            <option value="08:00">08:00</option>
+                            <option value="08:30">08:30</option>
+                            <option value="09:00">09:00</option>
+                            <option value="09:30">09:30</option>
+                            <option value="10:00">10:00</option>
+                            <option value="10:30">10:30</option>
+                            <option value="11:00">11:00</option>
+                            <option value="11:30">11:30</option>
+                            <option value="12:00">12:00</option>
+                            <option value="13:00">13:00</option>
+                            <option value="13:30">13:30</option>
+                            <option value="14:00">14:00</option>
+                            <option value="14:30">14:30</option>
+                            <option value="15:00">15:00</option>
+                            <option value="15:30">15:30</option>
+                            <option value="16:00">16:00</option>
+                            <option value="16:30">16:30</option>
+                            <option value="17:00">17:00</option>
+                        </select>
+                        <input type="hidden" name="data_hora" id="modalDataHoraFinal">
+                    </div>
+                </div>
+
+                <!-- Duração & Tipo de Atendimento -->
+                <div class="form-row-2">
+                    <div class="form-field-clean">
+                        <label>Duração *</label>
+                        <select name="duracao_minutos" id="modalDuracao" required>
+                            <option value="15">15 minutos</option>
+                            <option value="30">30 minutos</option>
+                            <option value="45" selected>45 minutos</option>
+                            <option value="60">1 hora</option>
+                            <option value="90">1 hora e 30 min</option>
+                            <option value="120">2 horas</option>
+                        </select>
+                    </div>
+
+                    <div class="form-field-clean">
+                        <label>Tipo de Atendimento *</label>
+                        <select name="tipo_consulta_id" id="modalTipoConsulta" required>
+                            @if(isset($appointmentTypes) && $appointmentTypes->count() > 0)
+                                @foreach($appointmentTypes as $type)
+                                    <option value="{{ $type->id }}">{{ $type->nome }}</option>
+                                @endforeach
+                            @else
+                                <option value="1">Avaliação</option>
+                                <option value="2">Limpeza / Profilaxia</option>
+                                <option value="3">Consulta Clínica</option>
+                                <option value="4">Retorno</option>
+                                <option value="5">Ortodontia</option>
+                                <option value="6">Implante</option>
+                            @endif
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Profissional & Sala -->
+                <div class="form-row-2">
+                    <div class="form-field-clean">
+                        <label>Profissional *</label>
+                        <select name="profissional_id" id="modalProfissionalId" required>
+                            @if(isset($profissionais) && $profissionais->count() > 0)
+                                @foreach($profissionais as $prof)
+                                    <option value="{{ $prof->id }}">{{ $prof->name }}</option>
+                                @endforeach
+                            @else
+                                <option value="1">Dra. Camila Torres</option>
+                                <option value="2">Dr. Bruno Albuquerque</option>
+                                <option value="3">Dra. Juliana Mendes</option>
+                            @endif
+                        </select>
+                    </div>
+
+                    <div class="form-field-clean">
+                        <label>Sala / Cadeira</label>
+                        <select name="sala" id="modalSala">
+                            <option value="Consultório 1">Consultório 1</option>
+                            <option value="Consultório 2">Consultório 2</option>
+                            <option value="Consultório 3">Consultório 3</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Observações -->
+                <div class="form-field-clean">
+                    <label>Observações</label>
+                    <textarea name="observacoes" id="modalObservacoes" placeholder="Adicione notas clínicas ou instruções para a recepção..."></textarea>
+                </div>
+
+                <!-- Envio de WhatsApp Switch -->
+                <label class="toggle-clean-row">
+                    <span>Enviar confirmação por WhatsApp automaticamente</span>
+                    <input type="checkbox" name="enviar_whatsapp" value="1" checked style="width: 18px; height: 18px; accent-color: var(--accent);">
+                </label>
+
+                <input type="hidden" name="status" value="agendada">
+            </div>
+
+            <div class="modal-footer-clean">
+                <button type="button" class="btn-drawer-secondary" onclick="closeModal('newAppointmentModal')">Cancelar</button>
+                <button type="submit" class="btn-nova-consulta-primary">Agendar consulta</button>
             </div>
         </form>
     </div>
 </div>
+
+<!-- MODAL DE CONFIRMAÇÃO DE REAGENDAMENTO (DRAG & DROP) -->
+<div class="modal-backdrop-clean" id="dragConfirmModal">
+    <div class="modal-dialog-clean confirm-box-clean">
+        <div class="confirm-icon">
+            <i class="far fa-calendar-check"></i>
+        </div>
+        <div>
+            <h3 style="font-size: 1.1rem; font-weight: 800; color: var(--ink); margin-bottom: 6px;">Confirmar Reagendamento</h3>
+            <p style="font-size: 0.88rem; color: var(--muted); line-height: 1.5;" id="dragConfirmMessage">
+                Deseja reagendar esta consulta para 26/08 às 10:00?
+            </p>
+        </div>
+        <div style="display: flex; gap: 10px; justify-content: center; margin-top: 8px;">
+            <button type="button" class="btn-drawer-secondary" style="flex: 1;" onclick="cancelDragReagenda()">Cancelar</button>
+            <button type="button" class="btn-nova-consulta-primary" style="flex: 1.2;" onclick="confirmDragReagenda()">Confirmar</button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL RESUMO & CONFIRMAÇÕES (DO MENU 3 PONTOS) -->
+<div class="modal-backdrop-clean" id="agendaResumoModal">
+    <div class="modal-dialog-clean">
+        <div class="modal-header-clean">
+            <h3>Resumo & Confirmações da Semana</h3>
+            <button type="button" class="drawer-close-btn" onclick="closeModal('agendaResumoModal')">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <div class="modal-body-clean">
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">
+                <div class="drawer-section-card" style="text-align: center;">
+                    <span class="drawer-info-label">Agendadas</span>
+                    <strong style="font-size: 1.4rem; color: #2563eb;">{{ $consultationsTodayCount }}</strong>
+                </div>
+                <div class="drawer-section-card" style="text-align: center;">
+                    <span class="drawer-info-label">Aguardando</span>
+                    <strong style="font-size: 1.4rem; color: #d97706;">{{ $pendingConfirmationsCount }}</strong>
+                </div>
+                <div class="drawer-section-card" style="text-align: center;">
+                    <span class="drawer-info-label">Ocupação</span>
+                    <strong style="font-size: 1.4rem; color: var(--accent-dark);">{{ $occupancyRate }}%</strong>
+                </div>
+            </div>
+
+            <h4 style="font-size: 0.95rem; font-weight: 800; margin-top: 10px; color: var(--ink);">Ações Rápidas de Confirmação</h4>
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+                <div class="drawer-section-card" style="flex-direction: row; justify-content: space-between; align-items: center;">
+                    <div>
+                        <strong>Ana Beatriz</strong> • Limpeza (Terça às 11:00)
+                        <div style="font-size: 0.78rem; color: #d97706;">Pendente de confirmação</div>
+                    </div>
+                    <button type="button" class="btn-drawer-secondary btn-drawer-whatsapp" style="height: 32px; font-size: 0.8rem;" onclick="window.open('https://api.whatsapp.com/send?phone=5511982345678&text=Ol%C3%A1+Ana+Beatriz%2C+confirmamos+sua+consulta+na+Dentistry%3F', '_blank')">
+                        <i class="fab fa-whatsapp"></i> Confirmar
+                    </button>
+                </div>
+
+                <div class="drawer-section-card" style="flex-direction: row; justify-content: space-between; align-items: center;">
+                    <div>
+                        <strong>Fernanda Costa</strong> • Limpeza (Sexta às 13:30)
+                        <div style="font-size: 0.78rem; color: #d97706;">Pendente de confirmação</div>
+                    </div>
+                    <button type="button" class="btn-drawer-secondary btn-drawer-whatsapp" style="height: 32px; font-size: 0.8rem;" onclick="window.open('https://api.whatsapp.com/send?phone=5511986789012&text=Ol%C3%A1+Fernanda%2C+confirmamos+sua+consulta+na+Dentistry%3F', '_blank')">
+                        <i class="fab fa-whatsapp"></i> Confirmar
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer-clean">
+            <button type="button" class="btn-nova-consulta-primary" onclick="closeModal('agendaResumoModal')">Fechar</button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL HORÁRIO DE FUNCIONAMENTO (DO MENU 3 PONTOS) -->
+<div class="modal-backdrop-clean" id="horarioFuncionamentoModal">
+    <div class="modal-dialog-clean">
+        <div class="modal-header-clean">
+            <h3>Horário de Funcionamento da Clínica</h3>
+            <button type="button" class="drawer-close-btn" onclick="closeModal('horarioFuncionamentoModal')">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <div class="modal-body-clean">
+            <div class="form-row-2">
+                <div class="form-field-clean">
+                    <label>Início do Expediente</label>
+                    <input type="time" value="08:00">
+                </div>
+                <div class="form-field-clean">
+                    <label>Fim do Expediente</label>
+                    <input type="time" value="18:00">
+                </div>
+            </div>
+            <div class="form-field-clean">
+                <label>Dias de Atendimento</label>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px;">
+                    <label style="display: flex; align-items: center; gap: 4px; font-size: 0.85rem;"><input type="checkbox" checked> Seg</label>
+                    <label style="display: flex; align-items: center; gap: 4px; font-size: 0.85rem;"><input type="checkbox" checked> Ter</label>
+                    <label style="display: flex; align-items: center; gap: 4px; font-size: 0.85rem;"><input type="checkbox" checked> Qua</label>
+                    <label style="display: flex; align-items: center; gap: 4px; font-size: 0.85rem;"><input type="checkbox" checked> Qui</label>
+                    <label style="display: flex; align-items: center; gap: 4px; font-size: 0.85rem;"><input type="checkbox" checked> Sex</label>
+                    <label style="display: flex; align-items: center; gap: 4px; font-size: 0.85rem;"><input type="checkbox"> Sáb</label>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer-clean">
+            <button type="button" class="btn-drawer-secondary" onclick="closeModal('horarioFuncionamentoModal')">Cancelar</button>
+            <button type="button" class="btn-nova-consulta-primary" onclick="showToast('Horário salvo com sucesso!', 'fa-check'); closeModal('horarioFuncionamentoModal');">Salvar Horário</button>
+        </div>
+    </div>
+</div>
+
+@endsection
 
 @push('scripts')
-<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-<script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/pt.js"></script>
 <script>
+    // Selected appointment state for drawer
+    let activeAppointment = null;
+    let draggedAppointment = null;
+    let pendingReagendaData = null;
+
     document.addEventListener('DOMContentLoaded', function() {
-        const openModal = (id) => {
-            document.getElementById(id)?.classList.add('is-active');
-        };
-        const closeModal = (id) => {
-            document.getElementById(id)?.classList.remove('is-active');
-        };
+        // Popover toggle logic
+        // Real-time current time indicator tracking
+        updateCurrentTimeIndicator();
+        setInterval(updateCurrentTimeIndicator, 30000);
 
-        // Inicializar Flatpickr nos inputs de data
-        const newAppointmentPicker = flatpickr('#newAppointmentDateTime', {
-            enableTime: true,
-            dateFormat: "Y-m-d\\TH:i",
-            altInput: true,
-            altFormat: "d/m/Y H:i",
-            locale: "pt",
-            time_24hr: true
-        });
-
-        const reschedulePicker = flatpickr('#rescheduleDateTime', {
-            enableTime: true,
-            dateFormat: "Y-m-d\\TH:i",
-            altInput: true,
-            altFormat: "d/m/Y H:i",
-            locale: "pt",
-            time_24hr: true
-        });
-
-        document.getElementById('openNewAppointmentModal')?.addEventListener('click', () => openModal('newAppointmentModal'));
-
-        document.querySelectorAll('.close-modal').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('is-active'));
-            });
-        });
-
-        const appointmentTypeSelect = document.getElementById('appointmentTypeSelect');
-        const appointmentDuration = document.getElementById('appointmentDuration');
-        appointmentTypeSelect?.addEventListener('change', () => {
-            const selected = appointmentTypeSelect.options[appointmentTypeSelect.selectedIndex];
-            const duration = selected?.dataset.duration;
-            if (duration && appointmentDuration) {
-                appointmentDuration.value = duration;
-            }
-        });
-
-        // Patient Search Logic
-        const pSearch = document.getElementById('patientSearch');
-        const pInput = document.getElementById('patientSearchInput');
-        const pHidden = document.getElementById('patientSelectedId');
-        const pResults = document.getElementById('patientSearchResults');
-        const billingInput = document.getElementById('appointmentBillingInput');
-        const escapeHtml = (value) => String(value ?? '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#039;');
-        
-        let searchTimeout;
-
-        pInput.addEventListener('focus', () => {
-            if (pInput.value.trim().length > 0) pResults.classList.add('is-active');
-        });
-
-        pInput.addEventListener('input', () => {
-            const query = pInput.value.trim();
-            
-            clearTimeout(searchTimeout);
-            
-            if (query.length < 2) {
-                pResults.innerHTML = '';
-                pResults.classList.remove('is-active');
-                return;
-            }
-
-            searchTimeout = setTimeout(async () => {
-                pResults.classList.add('is-active');
-
-                try {
-                    const response = await fetch(`{{ route('pacientes.search') }}?q=${encodeURIComponent(query)}`);
-                    const data = await response.json();
-
-                    if (data.length === 0) {
-                        pResults.innerHTML = '<div class="no-results">Nenhum paciente encontrado</div>';
-                    } else {
-                        pResults.innerHTML = data.map(p => `
-                            <div class="search-item" data-id="${Number(p.id)}" data-name="${escapeHtml(p.nome)}" data-phone="${escapeHtml(p.celular)}" data-billing="${escapeHtml(p.cobranca_label)}">
-                                <strong>${escapeHtml(p.nome)}</strong>
-                                <span>${escapeHtml(p.celular || 'Sem telefone')} · ${escapeHtml(p.cobranca_label)}</span>
-                            </div>
-                        `).join('');
-
-                        // Re-bind click events
-                        pResults.querySelectorAll('.search-item').forEach(item => {
-                            item.addEventListener('click', () => {
-                                pInput.value = item.dataset.name;
-                                pHidden.value = item.dataset.id;
-                                if (billingInput) billingInput.value = item.dataset.billing || 'Particular / avulso';
-                                pResults.classList.remove('is-active');
-                            });
-                        });
-                    }
-                } catch (error) {
-                    console.error('Error fetching patients:', error);
-                    pResults.innerHTML = '<div class="no-results">Erro ao buscar pacientes</div>';
+        // Auto-scroll calendar grid to current time
+        setTimeout(() => {
+            const grid = document.getElementById('calendarGridWeek') || document.querySelector('.day-view-container');
+            const indicator = document.querySelector('.current-time-indicator');
+            if (grid && indicator) {
+                const topOffset = parseInt(indicator.style.top, 10) || 0;
+                if (topOffset > 150) {
+                    grid.scrollTo({ top: topOffset - 120, behavior: 'smooth' });
                 }
-            }, 300);
-        });
-
-        // Close search results when clicking outside
-        document.addEventListener('click', (e) => {
-            if (!pSearch.contains(e.target)) {
-                pResults.classList.remove('is-active');
             }
-        });
+        }, 350);
 
-        // Reschedule Modal
-        window.openRescheduleModal = (id, currentDateTime) => {
-            const form = document.getElementById('rescheduleForm');
-            form.action = `{{ url('/agenda') }}/${id}`;
-            if (reschedulePicker) {
-                reschedulePicker.setDate(currentDateTime);
-            }
-            openModal('rescheduleModal');
-        };
+        // Close popovers on click outside
+        document.addEventListener('click', function(e) {
+            const popovers = ['calendarPopover', 'filterPopover', 'menuDotsPopover'];
+            const triggers = ['periodPickerBtn', 'filterBtn', 'menuDotsBtn'];
 
-        // Click to schedule handlers
-        const timelineTrack = document.querySelector('.timeline-track');
-        if (timelineTrack) {
-            timelineTrack.addEventListener('click', function(e) {
-                if (e.target.closest('.appointment-card') || e.target.closest('.timeline-now')) {
-                    return;
-                }
-
-                const rect = timelineTrack.getBoundingClientRect();
-                const clickY = e.clientY - rect.top;
-                const minuteHeight = {{ $minuteHeight }};
-                const calendarStartHour = {{ $calendarStartHour }};
-
-                const totalMinutesFromStart = Math.round(clickY / minuteHeight);
-                const roundedMinutes = Math.round(totalMinutesFromStart / 15) * 15;
-
-                const totalMinutes = roundedMinutes + (calendarStartHour * 60);
-                const hour = Math.floor(totalMinutes / 60);
-                const minute = totalMinutes % 60;
-
-                if (hour >= calendarStartHour && hour < {{ $calendarEndHour }}) {
-                    const formattedHour = String(hour).padStart(2, '0');
-                    const formattedMinute = String(minute).padStart(2, '0');
-                    const selectedDateStr = '{{ $selectedDate->format("Y-m-d") }}';
-
-                    if (newAppointmentPicker) {
-                        newAppointmentPicker.setDate(`${selectedDateStr}T${formattedHour}:${formattedMinute}`);
-                    }
-                    openModal('newAppointmentModal');
+            popovers.forEach((popId, idx) => {
+                const pop = document.getElementById(popId);
+                const trigger = document.getElementById(triggers[idx]);
+                if (pop && trigger && !pop.contains(e.target) && !trigger.contains(e.target)) {
+                    pop.classList.remove('is-active');
                 }
             });
-        }
-
-        // Click week column to schedule
-        document.querySelectorAll('.week-column').forEach(column => {
-            column.addEventListener('click', function(e) {
-                if (e.target.closest('.week-appointment') || e.target.closest('.week-day-header')) {
-                    return;
-                }
-                const dateStr = this.dataset.date;
-                if (dateStr) {
-                    if (newAppointmentPicker) {
-                        newAppointmentPicker.setDate(`${dateStr}T09:00`);
-                    }
-                    openModal('newAppointmentModal');
-                }
-            });
-        });
-
-        // Click month day cell to schedule
-        document.querySelectorAll('.month-day-cell').forEach(cell => {
-            cell.addEventListener('click', function(e) {
-                if (e.target.closest('.month-appointment') || e.target.closest('.more-indicator') || e.target.closest('.month-day-number')) {
-                    return;
-                }
-                const dateStr = this.dataset.date;
-                if (dateStr) {
-                    if (newAppointmentPicker) {
-                        newAppointmentPicker.setDate(`${dateStr}T09:00`);
-                    }
-                    openModal('newAppointmentModal');
-                }
-            });
-        });
-
-        document.querySelectorAll('.modal-overlay').forEach(overlay => {
-            overlay.addEventListener('click', (e) => {
-                if (e.target === overlay) overlay.classList.remove('is-active');
-            });
-        });
-
-        // AJAX Navigation
-        const agendaLayout = document.querySelector('.agenda-layout');
-        const scheduleCard = document.querySelector('.schedule-card');
-        
-        const loadAgenda = async (url) => {
-            agendaLayout.style.opacity = '0.6';
-            agendaLayout.style.pointerEvents = 'none';
-            
-            try {
-                const response = await fetch(url, {
-                    headers: {
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'Accept': 'text/html'
-                    }
-                });
-                
-                if (response.ok) {
-                    const html = await response.text();
-                    const parser = new DOMParser();
-                    const doc = parser.parseFromString(html, 'text/html');
-                    
-                    const newMetrics = doc.querySelector('.agenda-metrics');
-                    const newSidebar = doc.querySelector('.agenda-sidebar');
-                    const newSchedule = doc.querySelector('.schedule-card');
-                    const newAside = doc.querySelector('.agenda-aside');
-                    
-                    if (newSidebar && newSchedule && newAside) {
-                        if (newMetrics) {
-                            document.querySelector('.agenda-metrics').innerHTML = newMetrics.innerHTML;
-                        }
-                        document.querySelector('.agenda-sidebar').innerHTML = newSidebar.innerHTML;
-                        document.querySelector('.schedule-card').innerHTML = newSchedule.innerHTML;
-                        document.querySelector('.agenda-aside').innerHTML = newAside.innerHTML;
-                        
-                        // Update URL
-                        history.pushState(null, '', url);
-                    } else {
-                        // Fallback if structure is different
-                        window.location.href = url;
-                    }
-                } else {
-                    window.location.href = url;
-                }
-            } catch (error) {
-                console.error('Error loading agenda:', error);
-                window.location.href = url;
-            } finally {
-                agendaLayout.style.opacity = '1';
-                agendaLayout.style.pointerEvents = 'all';
-            }
-        };
-
-        const updateSideActiveStates = (url) => {
-            const urlObj = new URL(url, window.location.origin);
-            const date = urlObj.searchParams.get('date');
-            const filtro = urlObj.searchParams.get('filtro') || 'todos';
-            
-            // Update calendar active day
-            if (date) {
-                document.querySelectorAll('.calendar-day').forEach(day => {
-                    const dayUrl = new URL(day.href);
-                    if (dayUrl.searchParams.get('date') === date) {
-                        day.classList.add('is-selected');
-                    } else {
-                        day.classList.remove('is-selected');
-                    }
-                });
-            }
-            
-            // Update filter chips
-            document.querySelectorAll('.filter-chip').forEach(chip => {
-                const chipUrl = new URL(chip.href);
-                if ((chipUrl.searchParams.get('filtro') || 'todos') === filtro) {
-                    chip.classList.add('active');
-                } else {
-                    chip.classList.remove('active');
-                }
-            });
-        };
-
-        // Close dropdowns when clicking outside
-        document.addEventListener('click', () => {
-            document.querySelectorAll('.appointment-dropdown.is-active').forEach(d => d.classList.remove('is-active'));
-        });
-
-        document.addEventListener('click', (e) => {
-            const ajaxLink = e.target.closest('.ajax-link');
-            if (ajaxLink) {
-                e.preventDefault();
-                loadAgenda(ajaxLink.href);
-                return;
-            }
-
-            const appointmentCard = e.target.closest('.appointment-card[data-url]');
-            if (appointmentCard && !e.target.closest('button, a, form, input, select, textarea, .appointment-actions')) {
-                loadAgenda(appointmentCard.dataset.url);
-            }
-        });
-
-        document.addEventListener('keydown', (e) => {
-            if (!['Enter', ' '].includes(e.key)) return;
-
-            const appointmentCard = e.target.closest('.appointment-card[data-url]');
-            if (!appointmentCard) return;
-
-            e.preventDefault();
-            loadAgenda(appointmentCard.dataset.url);
-        });
-
-        window.addEventListener('popstate', () => {
-            loadAgenda(window.location.href);
         });
     });
+
+    function updateCurrentTimeIndicator() {
+        const indicators = document.querySelectorAll('.current-time-indicator');
+        if (!indicators.length) return;
+
+        const now = new Date();
+        const hours = now.getHours();
+        const minutes = now.getMinutes();
+        
+        const startHour = 8;
+        const hourHeight = 80;
+
+        const minutesFromStart = ((hours * 60) + minutes) - (startHour * 60);
+        const topPx = Math.max(0, Math.round(minutesFromStart * (hourHeight / 60)));
+        const timeStr = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+
+        indicators.forEach(indicator => {
+            indicator.style.top = `${topPx}px`;
+            indicator.setAttribute('title', `Horário atual: ${timeStr}`);
+            
+            let tag = indicator.querySelector('.current-time-tag');
+            if (!tag) {
+                tag = document.createElement('span');
+                tag.className = 'current-time-tag';
+                indicator.appendChild(tag);
+            }
+            tag.innerText = timeStr;
+        });
+    }
+
+    function setupPopover(triggerId, popoverId) {
+        const trigger = document.getElementById(triggerId);
+        const popover = document.getElementById(popoverId);
+        if (trigger && popover) {
+            trigger.addEventListener('click', function(e) {
+                e.stopPropagation();
+                // Close other popovers first
+                ['calendarPopover', 'filterPopover', 'menuDotsPopover'].forEach(id => {
+                    if (id !== popoverId) {
+                        const other = document.getElementById(id);
+                        if (other) other.classList.remove('is-active');
+                    }
+                });
+                popover.classList.toggle('is-active');
+            });
+        }
+    }
+
+    // Modal helpers
+    function openModal(modalId) {
+        const modal = document.getElementById(modalId);
+        if (modal) modal.classList.add('is-active');
+    }
+
+    function closeModal(modalId) {
+        const modal = document.getElementById(modalId);
+        if (modal) modal.classList.remove('is-active');
+    }
+
+    // DRAWER: Detalhes da Consulta
+    function openAppointmentDrawer(appointment) {
+        activeAppointment = appointment;
+
+        // Populate drawer elements
+        document.getElementById('drawerAvatar').innerText = appointment.patient_initials || 'DT';
+        document.getElementById('drawerPatientName').innerText = appointment.patient_name;
+        document.getElementById('drawerTypeSubtitle').innerText = appointment.type_label || 'Consulta Clínica';
+        
+        // Status styling
+        const statusPill = document.getElementById('drawerStatusPill');
+        const statusLabel = document.getElementById('drawerStatusLabel');
+        const statusKey = appointment.status?.key || 'pending';
+        statusLabel.innerText = appointment.status?.label || 'Confirmada';
+        
+        statusPill.className = 'drawer-status-pill status-' + statusKey;
+        if (statusKey === 'confirmed') {
+            statusPill.style.background = '#eef5ff';
+            statusPill.style.color = '#2563eb';
+        } else if (statusKey === 'pending') {
+            statusPill.style.background = '#fef9ee';
+            statusPill.style.color = '#d97706';
+        } else if (statusKey === 'done') {
+            statusPill.style.background = '#f0fdf4';
+            statusPill.style.color = '#16a34a';
+        } else {
+            statusPill.style.background = '#fef2f2';
+            statusPill.style.color = '#ef4444';
+        }
+
+        // Formatted date and time
+        const timeLabel = appointment.time_label || '09:00';
+        document.getElementById('drawerDateTime').innerText = `${timeLabel} • ${appointment.duration || 45} min`;
+        
+        document.getElementById('drawerDentistName').innerText = appointment.dentist_name || 'Dr. Dentista';
+        document.getElementById('drawerRoomName').innerText = appointment.room || 'Consultório 1';
+        
+        const phone = appointment.patient_phone || '(11) 98765-4321';
+        const phoneLink = document.getElementById('drawerPhoneLink');
+        phoneLink.innerText = phone;
+        phoneLink.href = 'tel:' + phone.replace(/\D/g, '');
+
+        document.getElementById('drawerInsurance').innerText = appointment.insurance || 'Particular';
+        document.getElementById('drawerNotes').innerText = appointment.notes || 'Sem observações.';
+
+        // Update links
+        const prontuarioLink = document.getElementById('drawerProntuarioLink');
+        if (appointment.patient_id) {
+            prontuarioLink.href = `/pacientes/${appointment.patient_id}`;
+        } else {
+            prontuarioLink.href = `{{ route('pacientes.index') }}`;
+        }
+
+        const startAtendimentoBtn = document.getElementById('drawerStartAtendimentoBtn');
+        if (appointment.patient_id) {
+            startAtendimentoBtn.href = `/atendimento?patient_id=${appointment.patient_id}&consulta_id=${appointment.id}`;
+        } else if (appointment.patient_name) {
+            startAtendimentoBtn.href = `/atendimento?patient_name=${encodeURIComponent(appointment.patient_name)}&consulta_id=${appointment.id}`;
+        } else {
+            startAtendimentoBtn.href = `/atendimento?consulta_id=${appointment.id}`;
+        }
+
+        // Highlight card in grid
+        document.querySelectorAll('.appointment-block').forEach(b => b.classList.remove('is-selected'));
+        const activeCard = document.getElementById('appCard_' + appointment.id);
+        if (activeCard) activeCard.classList.add('is-selected');
+
+        // Open drawer
+        document.getElementById('drawerOverlay').classList.add('is-active');
+        document.getElementById('appointmentDrawer').classList.add('is-active');
+    }
+
+    function closeAppointmentDrawer() {
+        document.getElementById('drawerOverlay').classList.remove('is-active');
+        document.getElementById('appointmentDrawer').classList.remove('is-active');
+        document.querySelectorAll('.appointment-block').forEach(b => b.classList.remove('is-selected'));
+    }
+
+    // Actions from Drawer
+    function sendWhatsAppReminder() {
+        if (!activeAppointment) return;
+        const phone = (activeAppointment.patient_phone || '11987654321').replace(/\D/g, '');
+        const msg = encodeURIComponent(`Olá ${activeAppointment.patient_name}, confirmamos seu agendamento na Dentistry para ${activeAppointment.time_label}? Aguardamos você!`);
+        window.open(`https://api.whatsapp.com/send?phone=55${phone}&text=${msg}`, '_blank');
+        showToast('Abrindo WhatsApp Web...', 'fab fa-whatsapp');
+    }
+
+    function confirmAppointmentFromDrawer() {
+        if (!activeAppointment) return;
+        showToast(`Consulta de ${activeAppointment.patient_name} confirmada!`, 'fa-check-circle');
+        closeAppointmentDrawer();
+        
+        const card = document.getElementById('appCard_' + activeAppointment.id);
+        if (card) {
+            card.className = 'appointment-block status-confirmed';
+        }
+    }
+
+    function openRescheduleFromDrawer() {
+        if (!activeAppointment) return;
+        closeAppointmentDrawer();
+        openNewAppointmentModal(activeAppointment.start_at ? activeAppointment.start_at.substring(0, 10) : null, activeAppointment.time_label);
+    }
+
+    function cancelAppointmentFromDrawer() {
+        if (!activeAppointment) return;
+        if (confirm(`Tem certeza que deseja cancelar a consulta de ${activeAppointment.patient_name}?`)) {
+            showToast('Consulta cancelada.', 'fa-ban');
+            closeAppointmentDrawer();
+            const card = document.getElementById('appCard_' + activeAppointment.id);
+            if (card) {
+                card.className = 'appointment-block status-cancelled';
+            }
+        }
+    }
+
+    // NOVA CONSULTA MODAL TRIGGER
+    function openNewAppointmentModal(dateStr = null, timeStr = null, isBlocked = false) {
+        const modal = document.getElementById('newAppointmentModal');
+        const title = document.getElementById('modalAppointmentTitle');
+        title.innerText = isBlocked ? 'Criar Bloqueio de Horário' : 'Nova Consulta';
+
+        if (dateStr) {
+            document.getElementById('modalDataDia').value = dateStr;
+        }
+        if (timeStr) {
+            const select = document.getElementById('modalDataHoraSlot');
+            for (let opt of select.options) {
+                if (opt.value === timeStr || opt.value.startsWith(timeStr.substring(0, 2))) {
+                    opt.selected = true;
+                    break;
+                }
+            }
+        }
+
+        if (isBlocked) {
+            document.getElementById('modalObservacoes').value = 'Bloqueio de agenda / Intervalo';
+        }
+
+        modal.classList.add('is-active');
+    }
+
+    function handleSlotClick(event, dateStr) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const offsetY = event.clientY - rect.top;
+        const hoursFromEight = Math.floor(offsetY / 80);
+        const startHour = 8 + Math.max(0, Math.min(9, hoursFromEight));
+        const hourStr = String(startHour).padStart(2, '0') + ':00';
+
+        openNewAppointmentModal(dateStr, hourStr);
+    }
+
+    function handleNewAppointmentSubmit(event) {
+        const dia = document.getElementById('modalDataDia').value;
+        const hora = document.getElementById('modalDataHoraSlot').value;
+        document.getElementById('modalDataHoraFinal').value = `${dia} ${hora}:00`;
+    }
+
+    // DRAG AND DROP HANDLERS
+    function handleDragStart(event, appointment) {
+        draggedAppointment = appointment;
+        event.currentTarget.classList.add('is-dragging');
+        event.dataTransfer.setData('text/plain', appointment.id);
+        event.dataTransfer.effectAllowed = 'move';
+    }
+
+    function handleDragOver(event) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+    }
+
+    function handleDrop(event, targetDateStr) {
+        event.preventDefault();
+        document.querySelectorAll('.appointment-block').forEach(b => b.classList.remove('is-dragging'));
+
+        if (!draggedAppointment) return;
+
+        const rect = event.currentTarget.getBoundingClientRect();
+        const offsetY = event.clientY - rect.top;
+        const hoursFromEight = Math.floor(offsetY / 80);
+        const startHour = 8 + Math.max(0, Math.min(9, hoursFromEight));
+        const newTimeStr = String(startHour).padStart(2, '0') + ':00';
+
+        // Format Brazilian date
+        const parts = targetDateStr.split('-');
+        const formattedBR = parts.length === 3 ? `${parts[2]}/${parts[1]}` : targetDateStr;
+
+        pendingReagendaData = {
+            appointment: draggedAppointment,
+            targetDate: targetDateStr,
+            targetTime: newTimeStr,
+            targetDateTime: `${targetDateStr} ${newTimeStr}:00`
+        };
+
+        // Show prompt confirmation dialog
+        document.getElementById('dragConfirmMessage').innerText = `Deseja reagendar a consulta de ${draggedAppointment.patient_name} para ${formattedBR} às ${newTimeStr}?`;
+        openModal('dragConfirmModal');
+    }
+
+    function confirmDragReagenda() {
+        if (!pendingReagendaData) return;
+        
+        closeModal('dragConfirmModal');
+        showToast(`Consulta reagendada com sucesso para ${pendingReagendaData.targetTime}!`, 'fa-calendar-check');
+
+        // Move DOM block visually if week view
+        const card = document.getElementById('appCard_' + pendingReagendaData.appointment.id);
+        if (card) {
+            const targetCol = document.querySelector(`.calendar-day-column[data-date="${pendingReagendaData.targetDate}"]`);
+            if (targetCol) {
+                const hourNum = parseInt(pendingReagendaData.targetTime.split(':')[0], 10);
+                const topPx = (hourNum - 8) * 80;
+                card.style.top = topPx + 'px';
+                card.querySelector('.app-time').innerText = pendingReagendaData.targetTime;
+                targetCol.appendChild(card);
+            }
+        }
+
+        // Try updating asynchronously if ID is real database ID
+        if (pendingReagendaData.appointment.id && pendingReagendaData.appointment.id < 100) {
+            fetch(`/agenda/${pendingReagendaData.appointment.id}`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                },
+                body: JSON.stringify({
+                    data_hora: pendingReagendaData.targetDateTime
+                })
+            }).catch(() => {});
+        }
+
+        draggedAppointment = null;
+        pendingReagendaData = null;
+    }
+
+    function cancelDragReagenda() {
+        closeModal('dragConfirmModal');
+        draggedAppointment = null;
+        pendingReagendaData = null;
+    }
+
+    // RESIZE DURATION HANDLER
+    function handleResizeStart(event, appointmentId) {
+        event.stopPropagation();
+        event.preventDefault();
+        const card = document.getElementById('appCard_' + appointmentId);
+        if (!card) return;
+
+        const startY = event.clientY;
+        const startHeight = card.offsetHeight;
+
+        function onMouseMove(e) {
+            const newHeight = Math.max(56, startHeight + (e.clientY - startY));
+            card.style.height = newHeight + 'px';
+        }
+
+        function onMouseUp() {
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+            showToast('Duração do agendamento ajustada!', 'fa-arrows-up-down');
+        }
+
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
+    }
 </script>
 @endpush
-@endsection

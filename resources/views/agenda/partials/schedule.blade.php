@@ -114,7 +114,7 @@
                             <button type="button" onclick="openRescheduleModal({{ $appointment['id'] }}, '{{ $appointment['start_at']->format('Y-m-d\TH:i') }}'); this.parentElement.classList.remove('is-active');">
                                 <i class="fas fa-calendar-day" style="margin-right:8px;"></i>Remarcar
                             </button>
-                            <a href="{{ route('pacientes.index', ['search' => $appointment['patient_name']]) }}" style="color:var(--accent-dark);">
+                            <a href="{{ !empty($appointment['patient_id']) ? route('pacientes.show', $appointment['patient_id']) : route('pacientes.index', ['search' => $appointment['patient_name']]) }}" style="color:var(--accent-dark);">
                                 <i class="fas fa-folder-open" style="margin-right:8px;"></i>Prontuário
                             </a>
                         </div>

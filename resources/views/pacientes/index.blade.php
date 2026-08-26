@@ -14,6 +14,8 @@
 
     $formatDate = fn ($date, $withTime = false) => $date ? $date->format($withTime ? 'd/m/Y \à\s H:i' : 'd/m/Y') : '—';
 
+    $activeFiltersCount = collect([request('status'), request('modalidade'), request('preferencia'), request('consulta')])->filter()->count();
+
     $patientSnapshot = function ($patient) use ($now, $initials, $formatDate) {
         $consultas = $patient->consultas->sortBy('data_hora')->values();
         $lastConsulta = $consultas
@@ -24,38 +26,45 @@
             ->filter(fn ($consulta) => $consulta->data_hora && $consulta->data_hora->gt($now))
             ->sortBy('data_hora')
             ->first();
+        
         $dentist = $nextConsulta?->profissional?->name ?? $lastConsulta?->profissional?->name ?? 'Equipe Dentistry';
-        $pendingTotal = (float) $patient->transacoes->where('status', 'pendente')->sum('valor');
-        $paidCount = $patient->transacoes->where('status', 'pago')->count();
-        $treatmentLabel = \Illuminate\Support\Str::limit(
-            $nextConsulta?->observacoes ?? $lastConsulta?->observacoes ?? $patient->observacoes ?? 'Acompanhamento clínico',
-            26
-        );
-
+        
+        // Status conforme a especificação visual limpa
         $status = match (true) {
-            $nextConsulta !== null => ['label' => 'Em tratamento', 'class' => 'status-blue'],
-            $lastConsulta === null => ['label' => 'Novo', 'class' => 'status-purple'],
-            $lastConsulta->data_hora->gte($now->copy()->subDays(90)) => ['label' => 'Ativo', 'class' => 'status-green'],
-            $lastConsulta->data_hora->gte($now->copy()->subDays(180)) => ['label' => 'Retorno', 'class' => 'status-orange'],
-            default => ['label' => 'Inativo', 'class' => 'status-slate'],
+            $nextConsulta !== null && $nextConsulta->data_hora->gt($now) => ['key' => 'agendado', 'label' => 'Agendado', 'class' => 'status-agendado'],
+            $lastConsulta !== null && $lastConsulta->data_hora->gte($now->copy()->subDays(60)) => ['key' => 'ativo', 'label' => 'Ativo', 'class' => 'status-ativo'],
+            $lastConsulta !== null && $lastConsulta->data_hora->gte($now->copy()->subDays(180)) => ['key' => 'acompanhamento', 'label' => 'Em acompanhamento', 'class' => 'status-acompanhamento'],
+            $lastConsulta === null => ['key' => 'ativo', 'label' => 'Ativo', 'class' => 'status-ativo'],
+            default => ['key' => 'inativo', 'label' => 'Inativo', 'class' => 'status-inativo'],
         };
 
         $isPlanPatient = $patient->modalidade_atendimento === 'plano' && $patient->plano;
         $planItems = collect($patient->plano?->itens_inclusos ?? [])->filter()->values();
 
-        $tags = collect([
-            $patient->preferencia_lembrete ? ucfirst($patient->preferencia_lembrete) : null,
-            $nextConsulta ? 'Retorno' : null,
-            $pendingTotal > 0 ? 'Financeiro' : null,
-            $paidCount >= 2 ? 'Frequente' : null,
-            $isPlanPatient ? 'Plano' : 'Avulso',
-            $patient->cpf && $patient->email ? 'Cadastro' : null,
-        ])->filter()->unique()->take(3)->values();
-
         return [
+            'id' => $patient->id,
+            'nome' => $patient->nome,
             'initials' => $initials($patient->nome),
+            'age' => $patient->data_nascimento ? $patient->data_nascimento->age . ' anos' : 'Idade não informada',
+            'cpf' => $patient->cpf,
+            'email' => $patient->email,
+            'celular' => $patient->celular,
+            'foto_perfil' => $patient->foto_perfil ? asset('storage/' . $patient->foto_perfil) : null,
+            'data_nascimento' => $patient->data_nascimento ? $patient->data_nascimento->format('Y-m-d') : null,
+            'preferencia_lembrete' => $patient->preferencia_lembrete,
+            'observacoes' => $patient->observacoes,
+            'modalidade_atendimento' => $isPlanPatient ? 'plano' : 'avulso',
+            'plano_id' => $patient->plano_id,
+            'plan_name' => $patient->plano?->nome,
+            'plan_value' => $patient->plano ? 'R$ ' . number_format((float) $patient->plano->valor, 2, ',', '.') : null,
+            'plan_recurrence' => $patient->plano ? (\App\Models\Plano::RECORRENCIAS[$patient->plano->recorrencia] ?? ucfirst($patient->plano->recorrencia)) : null,
+            'plan_items' => $planItems->all(),
+            'plan_started_at' => $formatDate($patient->plano_inicio),
+            'plan_ends_at' => $formatDate($patient->plano_fim),
+            'status' => $status,
             'last_consulta' => $lastConsulta,
             'last_consulta_label' => $formatDate($lastConsulta?->data_hora),
+            'last_consulta_type' => $isPlanPatient ? 'Plano ' . $patient->plano->nome : 'por consulta',
             'last_consulta_notes' => $lastConsulta?->atendimentoRegistro?->notas_clinicas ?? 'Nenhuma nota registrada nesta consulta.',
             'last_consulta_procedures' => collect($lastConsulta?->atendimentoRegistro?->plano_dia ?? [])
                 ->filter(fn($p) => $p['done'] ?? false)
@@ -63,2447 +72,1842 @@
                 ->values()
                 ->all(),
             'next_consulta' => $nextConsulta,
-            'next_consulta_label' => $formatDate($nextConsulta?->data_hora, $nextConsulta !== null),
+            'next_consulta_label' => $formatDate($nextConsulta?->data_hora),
+            'next_consulta_sub' => $nextConsulta ? 'retorno clínico' : 'sem retorno definido',
             'dentist' => $dentist,
-            'status' => $status,
-            'tags' => $tags,
-            'pending_total' => $pendingTotal,
-            'treatment' => $treatmentLabel,
-            'modalidade_atendimento' => $isPlanPatient ? 'plano' : 'avulso',
-            'plan_name' => $patient->plano?->nome,
-            'plan_value' => $patient->plano ? 'R$ ' . number_format((float) $patient->plano->valor, 2, ',', '.') : null,
-            'plan_recurrence' => $patient->plano ? (\App\Models\Plano::RECORRENCIAS[$patient->plano->recorrencia] ?? ucfirst($patient->plano->recorrencia)) : null,
-            'plan_items' => $planItems->all(),
-            'plan_started_at' => $formatDate($patient->plano_inicio),
-            'plan_ends_at' => $formatDate($patient->plano_fim),
-            'age' => $patient->data_nascimento ? $patient->data_nascimento->age . ' anos' : 'Idade não informada',
-            'cpf' => $patient->cpf,
-            'email' => $patient->email,
-            'celular' => $patient->celular,
-            'observacoes' => $patient->observacoes,
-            'id' => $patient->id,
-            'nome' => $patient->nome,
-            'foto_perfil' => $patient->foto_perfil ? asset('storage/' . $patient->foto_perfil) : null,
-            'data_nascimento' => $patient->data_nascimento ? $patient->data_nascimento->format('Y-m-d') : null,
-            'tipo_prontuario' => $patient->tipo_prontuario,
-            'responsavel_nome' => $patient->responsavel_nome,
-            'responsavel_cpf' => $patient->responsavel_cpf,
-            'responsavel_telefone' => $patient->responsavel_telefone,
         ];
     };
-
-    $featuredSnapshot = $featuredPatient ? $patientSnapshot($featuredPatient) : null;
 @endphp
 
 @push('styles')
 <style>
-    .patients-page {
-        display: grid;
+    /* Estilo Geral da Página Redesenhada */
+    .pacientes-view-container {
+        display: flex;
+        flex-direction: column;
         gap: 20px;
+        max-width: 100%;
+        color: #0f172a;
     }
 
-    .patients-layout {
-        display: grid;
-        grid-template-columns: minmax(0, 1.62fr) 332px;
-        gap: 18px;
-        align-items: start;
-        min-width: 0;
-    }
-
-    .patients-main,
-    .patients-sidebar {
-        display: grid;
-        gap: 18px;
-        min-width: 0;
-    }
-
-    .page-card,
-    .patient-table-card,
-    .side-card,
-    .metric-card {
-        border-radius: 28px;
-        background: rgba(255, 255, 255, 0.88);
-        border: 1px solid rgba(202, 217, 237, 0.92);
-        box-shadow: var(--shadow-card);
-        backdrop-filter: blur(12px);
-    }
-
-    .page-toolbar {
+    /* Cabeçalho da Página */
+    .page-action-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 16px;
-        padding: 12px 14px 12px 18px;
+        flex-wrap: wrap;
     }
 
-    .toolbar-note {
+    .page-title-group h1 {
+        font-size: 1.85rem;
+        font-weight: 800;
+        color: #0f2942;
+        letter-spacing: -0.02em;
+        margin: 0 0 4px;
+        line-height: 1.2;
+    }
+
+    .page-title-group p {
+        font-size: 0.95rem;
+        color: #64748b;
+        margin: 0;
+    }
+
+    .page-buttons-group {
         display: flex;
         align-items: center;
         gap: 12px;
-        color: var(--muted);
-        font-size: 0.93rem;
-        line-height: 1.5;
     }
 
-    .toolbar-note i {
-        width: 34px;
-        height: 34px;
-        display: grid;
-        place-items: center;
-        border-radius: 12px;
-        color: var(--accent-dark);
-        background: rgba(24, 184, 190, 0.1);
-        flex-shrink: 0;
-    }
-
-    .toolbar-actions {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-
-    .ghost-button,
-    .primary-button {
-        min-height: 46px;
-        padding: 0 18px;
-        border-radius: 16px;
-        border: 1px solid rgba(210, 223, 240, 0.94);
+    .btn-secondary-action {
         display: inline-flex;
         align-items: center;
-        gap: 10px;
-        cursor: pointer;
-        text-decoration: none;
-        font-size: 0.92rem;
-        font-weight: 800;
-    }
-
-    .ghost-button {
+        gap: 8px;
+        padding: 10px 18px;
         background: #ffffff;
-        color: var(--ink);
+        color: #334155;
+        font-size: 0.9rem;
+        font-weight: 600;
+        border: 1px solid rgba(203, 213, 225, 0.8);
+        border-radius: 12px;
+        cursor: pointer;
+        transition: all 0.18s ease;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+        text-decoration: none;
     }
 
-    .primary-button {
-        background: linear-gradient(90deg, var(--accent) 0%, var(--accent-dark) 100%);
-        color: white;
-        border-color: transparent;
-        box-shadow: 0 18px 34px rgba(24, 184, 190, 0.24);
+    .btn-secondary-action:hover {
+        background: #f8fafc;
+        border-color: #94a3b8;
+        color: #0f172a;
     }
 
-    .metrics-grid {
+    .btn-primary-teal {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 20px;
+        background: #0d9488;
+        color: #ffffff;
+        font-size: 0.92rem;
+        font-weight: 700;
+        border: none;
+        border-radius: 12px;
+        cursor: pointer;
+        transition: all 0.18s ease;
+        box-shadow: 0 4px 14px rgba(13, 148, 136, 0.25);
+        text-decoration: none;
+    }
+
+    .btn-primary-teal:hover {
+        background: #0f766e;
+        box-shadow: 0 6px 18px rgba(13, 148, 136, 0.35);
+        transform: translateY(-1px);
+    }
+
+    /* Faixa de Resumo Compacta */
+    .summary-strip-card {
+        background: #ffffff;
+        border: 1px solid rgba(226, 232, 240, 0.85);
+        border-radius: 16px;
+        padding: 18px 28px;
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(3, 1fr);
+        gap: 24px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.02);
+    }
+
+    .summary-indicator-item {
+        display: flex;
+        align-items: center;
         gap: 16px;
     }
 
-    .metric-card {
-        padding: 20px 18px;
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        min-height: 110px;
-    }
-
-    .metric-icon {
-        width: 58px;
-        height: 58px;
-        border-radius: 18px;
+    .summary-icon-box {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
         display: grid;
         place-items: center;
-        font-size: 1.32rem;
+        font-size: 1.15rem;
         flex-shrink: 0;
     }
 
-    .metric-icon.is-teal {
-        background: rgba(24, 184, 190, 0.1);
-        color: var(--accent-dark);
+    .summary-icon-box.teal {
+        background: #e6fffa;
+        color: #0d9488;
     }
 
-    .metric-icon.is-blue {
-        background: rgba(59, 130, 246, 0.12);
+    .summary-icon-box.blue {
+        background: #eff6ff;
         color: #2563eb;
     }
 
-    .metric-icon.is-purple {
-        background: rgba(168, 85, 247, 0.11);
-        color: #9333ea;
-    }
-
-    .metric-icon.is-orange {
-        background: rgba(249, 115, 22, 0.12);
+    .summary-icon-box.orange {
+        background: #fff7ed;
         color: #ea580c;
     }
 
-    .metric-copy span {
-        display: block;
-        color: var(--muted);
-        font-size: 0.84rem;
-        margin-bottom: 6px;
+    .summary-metric-content {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
     }
 
-    .metric-copy strong {
-        display: block;
-        font-size: 2rem;
-        line-height: 1;
-        letter-spacing: -0.05em;
-        margin-bottom: 10px;
-    }
-
-    .metric-trend {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 0.8rem;
+    .summary-metric-number {
+        font-size: 1.7rem;
         font-weight: 800;
+        color: #0f2942;
+        line-height: 1;
     }
 
-    .metric-trend.positive {
-        color: var(--success);
+    .summary-metric-label {
+        font-size: 0.95rem;
+        color: #64748b;
+        font-weight: 500;
     }
 
-    .metric-trend.negative {
-        color: var(--danger);
-    }
-
-    .metric-trend.neutral {
-        color: var(--muted);
-    }
-
-    .patient-table-card {
-        padding: 20px 18px 16px;
-        min-width: 0;
-    }
-
-    .table-header {
+    /* Card Principal de Pacientes */
+    .patients-main-card {
+        background: #ffffff;
+        border: 1px solid rgba(226, 232, 240, 0.85);
+        border-radius: 16px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.03);
+        overflow: hidden;
         display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 16px;
-        margin-bottom: 18px;
+        flex-direction: column;
     }
 
-    .table-header h3 {
-        font-size: 1.28rem;
-        letter-spacing: -0.04em;
-        margin-bottom: 6px;
-    }
-
-    .table-header p {
-        color: var(--muted);
-        font-size: 0.86rem;
-    }
-
-    .table-controls {
-        display: grid;
-        grid-template-columns: minmax(220px, 1fr) repeat(4, auto) auto 96px;
-        gap: 10px;
+    /* Barra Superior do Card Principal */
+    .table-control-bar {
+        padding: 16px 20px;
+        display: flex;
         align-items: center;
-        margin-bottom: 16px;
+        gap: 14px;
+        border-bottom: 1px solid rgba(241, 245, 249, 0.9);
+        flex-wrap: wrap;
     }
 
-    .search-field {
+    .search-input-wrapper {
         position: relative;
-        display: flex;
-        align-items: center;
-        width: 100%;
-        max-width: 380px;
+        flex: 1;
+        min-width: 260px;
     }
 
-    .search-field i {
+    .search-input-wrapper i {
         position: absolute;
         left: 16px;
         top: 50%;
         transform: translateY(-50%);
-        color: var(--muted);
+        color: #94a3b8;
+        font-size: 0.95rem;
         pointer-events: none;
-        z-index: 2;
     }
 
-    .search-field input {
+    .search-input-wrapper input {
         width: 100%;
         height: 44px;
-        padding: 0 90px 0 46px;
-        border-radius: 14px;
-        border: 1px solid rgba(210, 223, 240, 0.94);
-        background: #ffffff;
-        color: var(--ink);
-        font-size: 0.9rem;
-        transition: all 0.2s ease;
+        padding: 0 16px 0 44px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        font-size: 0.92rem;
+        color: #0f172a;
+        transition: all 0.18s ease;
     }
 
-    .search-field input:focus {
-        border-color: var(--accent);
-        box-shadow: 0 0 0 4px rgba(24, 184, 190, 0.1);
+    .search-input-wrapper input:focus {
         outline: none;
+        background: #ffffff;
+        border-color: #0d9488;
+        box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
     }
 
-    .search-field .search-btn {
-        position: absolute;
-        right: 6px;
-        top: 6px;
-        bottom: 6px;
-        padding: 0 16px;
-        background: var(--accent);
+    .search-input-wrapper input::placeholder {
+        color: #94a3b8;
+    }
+
+    .btn-filter-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 44px;
+        padding: 0 18px;
+        background: #ffffff;
+        color: #334155;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.18s ease;
+    }
+
+    .btn-filter-toggle:hover,
+    .btn-filter-toggle.is-active {
+        background: #f8fafc;
+        border-color: #cbd5e1;
+        color: #0f172a;
+    }
+
+    .btn-filter-toggle.has-filters {
+        border-color: #0d9488;
+        background: #f0fdfa;
+        color: #0d9488;
+    }
+
+    .filter-badge-count {
+        background: #0d9488;
         color: #ffffff;
-        border: none;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 99px;
+        line-height: 1;
+    }
+
+    .view-mode-toggle {
+        display: inline-flex;
+        align-items: center;
+        background: #f1f5f9;
+        padding: 3px;
         border-radius: 10px;
+        gap: 2px;
+    }
+
+    .btn-view-mode {
+        width: 36px;
+        height: 36px;
+        display: grid;
+        place-items: center;
+        border: none;
+        background: transparent;
+        color: #64748b;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 0.95rem;
+        transition: all 0.18s ease;
+    }
+
+    .btn-view-mode.is-active {
+        background: #ffffff;
+        color: #0d9488;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Painel Expansível de Filtros Avançados */
+    .advanced-filters-panel {
+        display: none;
+        padding: 18px 20px;
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        animation: fadeInFilter 0.2s ease-in-out;
+    }
+
+    .advanced-filters-panel.is-open {
+        display: block;
+    }
+
+    @keyframes fadeInFilter {
+        from { opacity: 0; transform: translateY(-4px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    .filters-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 16px;
+        align-items: flex-end;
+    }
+
+    .filter-field-item label {
+        display: block;
         font-size: 0.78rem;
         font-weight: 700;
+        color: #475569;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        margin-bottom: 6px;
+    }
+
+    .filter-field-item select {
+        width: 100%;
+        height: 40px;
+        padding: 0 12px;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        font-size: 0.88rem;
+        color: #0f172a;
         cursor: pointer;
+    }
+
+    .filter-field-item select:focus {
+        outline: none;
+        border-color: #0d9488;
+        box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
+    }
+
+    .filters-actions-item {
         display: flex;
         align-items: center;
-        justify-content: center;
-        transition: all 0.2s ease;
-        z-index: 3;
+        gap: 10px;
+        height: 40px;
     }
 
-    .search-field .search-btn:hover {
-        background: var(--accent-dark);
-        transform: translateY(-1px);
+    .btn-apply-filter {
+        flex: 1;
+        height: 100%;
+        background: #0d9488;
+        color: white;
+        border: none;
+        border-radius: 10px;
+        font-weight: 700;
+        font-size: 0.88rem;
+        cursor: pointer;
+        transition: all 0.18s ease;
     }
 
-    .filter-chip,
-    .view-button {
-        height: 44px;
+    .btn-apply-filter:hover {
+        background: #0f766e;
+    }
+
+    .btn-clear-filter {
+        height: 100%;
         padding: 0 14px;
-        border-radius: 14px;
-        border: 1px solid rgba(210, 223, 240, 0.94);
         background: #ffffff;
-        color: var(--ink);
+        color: #64748b;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        font-weight: 600;
+        font-size: 0.88rem;
+        cursor: pointer;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 8px;
-        font-size: 0.88rem;
+        text-decoration: none;
+        transition: all 0.18s ease;
+    }
+
+    .btn-clear-filter:hover {
+        background: #f1f5f9;
+        color: #0f172a;
+    }
+
+    /* Tabela de Pacientes */
+    .table-container-responsive {
+        width: 100%;
+        overflow-x: auto;
+    }
+
+    .clean-patients-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+    }
+
+    .clean-patients-table thead tr {
+        background: #fcfdfe;
+        border-bottom: 1px solid #edf2f7;
+    }
+
+    .clean-patients-table th {
+        padding: 14px 20px;
+        font-size: 0.74rem;
         font-weight: 700;
+        color: #64748b;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+    }
+
+    .clean-patients-table tbody tr {
+        border-bottom: 1px solid #f1f5f9;
+        transition: background-color 0.15s ease;
         cursor: pointer;
     }
 
-    .view-toggle {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 8px;
+    .clean-patients-table tbody tr:hover {
+        background-color: #f8fafc;
     }
 
-    .view-button.active {
-        color: var(--accent-dark);
-        box-shadow: inset 0 0 0 1px rgba(24, 184, 190, 0.3);
+    .clean-patients-table tbody tr:last-child {
+        border-bottom: none;
     }
 
-    .table-meta {
-        color: var(--muted);
-        font-size: 0.84rem;
-        margin-bottom: 14px;
-    }
-
-    .table-shell {
-        width: 100%;
-        max-width: 100%;
-        overflow-x: auto;
-        border-radius: 20px;
-        border: 1px solid rgba(217, 228, 241, 0.92);
-        background: rgba(255, 255, 255, 0.92);
-    }
-
-    .patients-table {
-        width: 100%;
-        min-width: 1160px;
-        border-collapse: collapse;
-    }
-
-    .patients-table thead th {
-        padding: 14px 14px;
-        text-align: left;
-        background: #f8fbff;
-        color: var(--muted);
-        font-size: 0.78rem;
-        font-weight: 800;
-        letter-spacing: 0.03em;
-        text-transform: uppercase;
-    }
-
-    .patients-table tbody td {
-        padding: 14px 14px;
-        border-top: 1px solid rgba(225, 233, 243, 0.92);
+    .clean-patients-table td {
+        padding: 16px 20px;
         font-size: 0.9rem;
-        color: var(--ink);
         vertical-align: middle;
     }
 
-    .check-cell {
-        width: 36px;
-    }
-
-    .table-check {
-        width: 18px;
-        height: 18px;
-        accent-color: var(--accent);
-    }
-
-    .patient-cell {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        min-width: 0;
-    }
-
-    .patient-avatar {
-        width: 38px;
-        height: 38px;
-        border-radius: 999px;
-        display: grid;
-        place-items: center;
-        color: white;
-        font-size: 0.84rem;
-        font-weight: 800;
-        background: linear-gradient(135deg, var(--accent) 0%, #1f6eea 100%);
-        flex-shrink: 0;
-    }
-
-    .patient-name {
-        font-size: 0.92rem;
-        font-weight: 800;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    .patient-subtitle,
-    .contact-cell small,
-    .table-date-sub {
-        display: block;
-        color: var(--muted);
-        font-size: 0.78rem;
-        line-height: 1.45;
-        margin-top: 4px;
-    }
-
-    .status-pill {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 30px;
-        padding: 0 12px;
-        border-radius: 999px;
-        font-size: 0.76rem;
-        font-weight: 800;
-        white-space: nowrap;
-    }
-
-    .status-green {
-        background: rgba(18, 161, 80, 0.12);
-        color: var(--success);
-    }
-
-    .status-blue {
-        background: rgba(59, 130, 246, 0.12);
-        color: #2563eb;
-    }
-
-    .status-purple {
-        background: rgba(147, 51, 234, 0.12);
-        color: #9333ea;
-    }
-
-    .status-orange {
-        background: rgba(249, 115, 22, 0.12);
-        color: #ea580c;
-    }
-
-    .status-slate {
-        background: rgba(148, 163, 184, 0.14);
-        color: #64748b;
-    }
-
-    .tag-list {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-    }
-
-    .tag-chip {
-        display: inline-flex;
-        align-items: center;
-        min-height: 28px;
-        padding: 0 10px;
-        border-radius: 999px;
-        background: #eef4fa;
-        color: #5d7394;
-        font-size: 0.74rem;
-        font-weight: 800;
-        white-space: nowrap;
-    }
-
-    .plan-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        min-height: 30px;
-        padding: 0 12px;
-        border-radius: 999px;
-        background: rgba(113, 135, 165, 0.12);
-        color: var(--muted);
-        font-size: 0.76rem;
-        font-weight: 800;
-        white-space: nowrap;
-    }
-
-    .plan-pill.is-plan {
-        background: rgba(24, 184, 190, 0.12);
-        color: var(--accent-dark);
-    }
-
-    .action-group {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        color: var(--muted);
-    }
-
-    .action-group button {
-        width: 32px;
-        height: 32px;
-        border: 0;
-        border-radius: 10px;
-        background: transparent;
-        color: inherit;
-        cursor: pointer;
-    }
-
-    .action-group button:hover {
-        background: #eff5fb;
-        color: var(--ink);
-    }
-
-    .table-footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        padding: 16px 2px 0;
-        color: var(--muted);
-        font-size: 0.86rem;
-    }
-
-    /* Pagination Overrides */
-    .pagination,
-    .pagination-meta {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin: 0;
-    }
-
-    .page-item {
-        display: inline-block;
-    }
-
-    .page-link,
-    .page-size {
-        min-width: 38px;
-        height: 38px;
-        border-radius: 12px;
-        border: 1px solid rgba(217, 228, 241, 0.92);
-        background: #ffffff;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        color: var(--muted);
-        font-size: 0.84rem;
-        font-weight: 700;
-        text-decoration: none;
-        transition: all 0.2s ease;
-    }
-
-    .page-item.active .page-link {
-        color: var(--accent-dark);
-        background: rgba(24, 184, 190, 0.08);
-        box-shadow: inset 0 0 0 1px rgba(24, 184, 190, 0.26);
-        border-color: transparent;
-    }
-
-    .page-item.disabled .page-link {
-        opacity: 0.5;
-        cursor: not-allowed;
-    }
-
-    .page-link:hover:not(.active) {
-        background: #f8fbff;
-        border-color: var(--accent);
-        color: var(--accent-dark);
-    }
-
-    .side-card {
-        padding: 18px;
-    }
-
-    .side-card-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 14px;
-    }
-
-    .side-card-head h4 {
-        font-size: 1.02rem;
-        letter-spacing: -0.03em;
-    }
-
-    .featured-person {
+    /* Coluna Paciente */
+    .patient-cell-profile {
         display: flex;
         align-items: center;
         gap: 14px;
-        margin-bottom: 14px;
     }
 
-    .featured-avatar {
-        width: 58px;
-        height: 58px;
-        border-radius: 999px;
+    .patient-avatar-circle {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: #0d9488;
+        color: #ffffff;
+        font-weight: 700;
+        font-size: 0.88rem;
         display: grid;
         place-items: center;
-        background: linear-gradient(135deg, var(--accent) 0%, #1f6eea 100%);
-        color: white;
-        font-size: 1rem;
-        font-weight: 800;
         flex-shrink: 0;
+        overflow: hidden;
     }
 
-    .featured-name {
-        font-size: 1.18rem;
-        font-weight: 800;
-        margin-bottom: 4px;
-    }
-
-    .featured-meta {
-        color: var(--muted);
-        font-size: 0.82rem;
-        line-height: 1.45;
-    }
-
-    .featured-contact-list,
-    .featured-detail-list,
-    .reminder-list {
-        display: grid;
-        gap: 10px;
-    }
-
-    .featured-contact,
-    .featured-detail {
-        display: flex;
-        align-items: flex-start;
-        gap: 10px;
-        color: var(--ink);
-        font-size: 0.87rem;
-    }
-
-    .featured-contact i,
-    .featured-detail i {
-        width: 18px;
-        color: var(--muted);
-        margin-top: 2px;
-        flex-shrink: 0;
-    }
-
-    .featured-section {
-        padding-top: 14px;
-        margin-top: 14px;
-        border-top: 1px solid rgba(224, 232, 243, 0.92);
-    }
-
-    .featured-observation {
-        color: var(--muted);
-        font-size: 0.84rem;
-        line-height: 1.65;
-    }
-
-    .featured-plan-list {
-        display: grid;
-        gap: 8px;
-        margin-top: 10px;
-    }
-
-    .featured-plan-list li {
-        display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        color: var(--muted);
-        font-size: 0.8rem;
-        line-height: 1.45;
-    }
-
-    .featured-plan-list i {
-        color: var(--accent-dark);
-        margin-top: 3px;
-        font-size: 0.72rem;
-    }
-
-    .full-button {
+    .patient-avatar-circle img {
         width: 100%;
-        min-height: 48px;
-        border-radius: 16px;
-        border: 0;
-        margin-top: 16px;
-        background: linear-gradient(90deg, var(--accent) 0%, var(--accent-dark) 100%);
-        color: white;
-        font-size: 0.92rem;
-        font-weight: 800;
-        cursor: pointer;
-        box-shadow: 0 18px 34px rgba(24, 184, 190, 0.22);
+        height: 100%;
+        object-fit: cover;
     }
 
-    .segment-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
+    .patient-name-info {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
     }
 
-    .segment-card {
-        padding: 12px;
-        border-radius: 18px;
-        background: #f8fbff;
-        border: 1px solid rgba(223, 232, 244, 0.9);
+    .patient-name-title {
+        font-weight: 700;
+        color: #0f2942;
+        font-size: 0.95rem;
     }
 
-    .segment-card i {
-        margin-bottom: 10px;
-        color: var(--accent-dark);
+    .patient-meta-sub {
+        font-size: 0.8rem;
+        color: #94a3b8;
     }
 
-    .segment-card strong {
-        display: block;
-        font-size: 1rem;
-        margin-bottom: 4px;
+    /* Coluna Contato */
+    .contact-cell-content {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
     }
 
-    .segment-card span {
-        color: var(--muted);
+    .contact-phone-main {
+        font-weight: 600;
+        color: #334155;
+        font-size: 0.88rem;
+    }
+
+    .contact-email-sub {
+        font-size: 0.8rem;
+        color: #94a3b8;
+    }
+
+    /* Coluna Data / Consulta */
+    .date-cell-content {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    .date-main-text {
+        font-weight: 600;
+        color: #334155;
+        font-size: 0.88rem;
+    }
+
+    .date-sub-text {
         font-size: 0.78rem;
-        line-height: 1.4;
+        color: #94a3b8;
     }
 
-    .reminder-item {
+    /* Badges de Status Discretos */
+    .status-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 4px 12px;
+        border-radius: 99px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+    }
+
+    .status-badge.status-ativo {
+        background: #ecfdf5;
+        color: #059669;
+    }
+
+    .status-badge.status-acompanhamento {
+        background: #eff6ff;
+        color: #2563eb;
+    }
+
+    .status-badge.status-agendado {
+        background: #fffbeb;
+        color: #d97706;
+    }
+
+    .status-badge.status-inativo {
+        background: #f3f4f6;
+        color: #6b7280;
+    }
+
+    /* Botão de Menu de Ações (3 pontos) */
+    .action-dropdown-wrapper {
+        position: relative;
+        text-align: right;
+    }
+
+    .btn-action-dots {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        background: transparent;
+        border: none;
+        color: #94a3b8;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+        transition: all 0.15s ease;
+    }
+
+    .btn-action-dots:hover {
+        background: #f1f5f9;
+        color: #334155;
+    }
+
+    .actions-popover-menu {
+        position: absolute;
+        right: 0;
+        top: 100%;
+        margin-top: 4px;
+        background: #ffffff;
+        border: 1px solid rgba(226, 232, 240, 0.95);
+        border-radius: 12px;
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+        min-width: 190px;
+        padding: 6px;
+        z-index: 50;
+        display: none;
+        text-align: left;
+    }
+
+    .actions-popover-menu.is-visible {
+        display: block;
+    }
+
+    .action-popover-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: #334155;
+        text-decoration: none;
+        border: none;
+        background: transparent;
+        width: 100%;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+
+    .action-popover-item:hover {
+        background: #f8fafc;
+        color: #0d9488;
+    }
+
+    .action-popover-item.text-danger:hover {
+        background: #fef2f2;
+        color: #dc2626;
+    }
+
+    .action-popover-item i {
+        font-size: 0.9rem;
+        width: 16px;
+        text-align: center;
+    }
+
+    /* Visualização em Grade (Grid View) */
+    .patients-grid-view {
+        display: none;
+        padding: 20px;
+        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+        gap: 16px;
+    }
+
+    .patients-grid-view.is-visible {
+        display: grid;
+    }
+
+    .patient-grid-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        cursor: pointer;
+        transition: all 0.18s ease;
+    }
+
+    .patient-grid-card:hover {
+        border-color: #0d9488;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+        transform: translateY(-2px);
+    }
+
+    .grid-card-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        padding: 12px 0;
-        border-top: 1px solid rgba(224, 232, 243, 0.92);
-        color: var(--ink);
-        font-size: 0.88rem;
     }
 
-    .reminder-item:first-child {
-        border-top: 0;
-        padding-top: 0;
+    .grid-card-body {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        font-size: 0.84rem;
+        color: #64748b;
+        border-top: 1px solid #f1f5f9;
+        padding-top: 12px;
     }
 
-    .reminder-item small {
-        display: block;
-        color: var(--muted);
-        font-size: 0.78rem;
-        margin-top: 4px;
+    .grid-card-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
     }
 
-    .reminder-item i:first-child {
-        width: 34px;
-        height: 34px;
-        border-radius: 12px;
-        display: grid;
-        place-items: center;
-        background: #f7fbff;
-        color: var(--accent-dark);
-        flex-shrink: 0;
-    }
-
-    .empty-sidebar {
-        color: var(--muted);
-        font-size: 0.9rem;
-        line-height: 1.6;
-    }
-
-    @media (max-width: 1680px) {
-        .patients-layout {
-            grid-template-columns: 1fr;
-        }
-
-        .patients-sidebar {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
-    }
-
-    @media (max-width: 1360px) {
-        .metrics-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-    }
-
-    @media (max-width: 980px) {
-        .table-controls {
-            grid-template-columns: 1fr 1fr;
-        }
-
-        .patients-sidebar {
-            grid-template-columns: 1fr;
-        }
-
-        .page-toolbar,
-        .table-header,
-        .table-footer {
-            flex-direction: column;
-            align-items: flex-start;
-        }
-    }
-
-    @media (max-width: 680px) {
-        .metrics-grid,
-        .segment-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .table-controls {
-            grid-template-columns: 1fr;
-        }
-
-        .plan-fields {
-            grid-template-columns: 1fr;
-        }
-
-        .toolbar-actions,
-        .view-toggle,
-        .pagination,
-        .pagination-meta {
-            flex-wrap: wrap;
-        }
-    }
-
-    /* Modais */
-    .modal-overlay {
-        position: fixed;
-        inset: 0;
-        background: rgba(22, 53, 102, 0.42);
-        backdrop-filter: blur(8px);
+    /* Rodapé com Paginação */
+    .table-pagination-footer {
+        padding: 16px 20px;
         display: flex;
         align-items: center;
-        justify-content: center;
-        z-index: 1000;
-        opacity: 0;
-        visibility: hidden;
-        transition: all 0.3s ease;
-        padding: 20px;
-        overflow-y: auto;
+        justify-content: space-between;
+        border-top: 1px solid #f1f5f9;
+        flex-wrap: wrap;
+        gap: 16px;
     }
 
-    .modal-overlay.is-active {
+    .pagination-counter-info {
+        font-size: 0.88rem;
+        color: #64748b;
+        font-weight: 500;
+    }
+
+    .pagination-controls-wrap {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .page-nav-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 34px;
+        height: 34px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #475569;
+        font-size: 0.84rem;
+        font-weight: 600;
+        text-decoration: none;
+        transition: all 0.15s ease;
+    }
+
+    .page-nav-btn:hover:not(.disabled) {
+        background: #f8fafc;
+        border-color: #cbd5e1;
+        color: #0f172a;
+    }
+
+    .page-nav-btn.is-active {
+        background: #f0fdfa;
+        border-color: #0d9488;
+        color: #0d9488;
+        font-weight: 700;
+    }
+
+    .page-nav-btn.disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+        pointer-events: none;
+    }
+
+    .per-page-selector {
+        height: 34px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #475569;
+        font-size: 0.84rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    /* Estado Vazio */
+    .empty-patients-state {
+        padding: 60px 20px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .empty-patients-state i {
+        font-size: 2.8rem;
+        color: #cbd5e1;
+    }
+
+    .empty-patients-state h3 {
+        font-size: 1.1rem;
+        font-weight: 700;
+        color: #334155;
+        margin: 0;
+    }
+
+    .empty-patients-state p {
+        font-size: 0.9rem;
+        color: #64748b;
+        margin: 0;
+        max-width: 360px;
+    }
+
+    /* DRAWER LATERAL DESLIZANTE (Slide-Over Offcanvas) */
+    .drawer-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.35);
+        backdrop-filter: blur(4px);
+        z-index: 100;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.25s ease, visibility 0.25s ease;
+    }
+
+    .drawer-backdrop.is-open {
         opacity: 1;
         visibility: visible;
     }
 
-    .modal-card {
+    .patient-slideover-drawer {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
         width: 100%;
-        max-width: 580px;
-        max-height: calc(100vh - 40px);
+        max-width: 460px;
         background: #ffffff;
-        border-radius: 32px;
-        box-shadow: 0 32px 64px rgba(22, 53, 102, 0.18);
-        overflow: hidden;
+        box-shadow: -8px 0 32px rgba(15, 23, 42, 0.12);
+        z-index: 101;
+        transform: translateX(100%);
+        transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
         display: flex;
         flex-direction: column;
-        transform: translateY(20px);
-        transition: transform 0.4s cubic-bezier(0.23, 1, 0.32, 1);
-        margin: auto;
     }
 
-    .modal-card > form {
-        display: flex;
-        flex-direction: column;
-        max-height: 100%;
-        overflow: hidden;
-        flex: 1;
+    .patient-slideover-drawer.is-open {
+        transform: translateX(0);
     }
 
-    .modal-overlay.is-active .modal-card {
-        transform: translateY(0);
-    }
-
-    .modal-head {
-        padding: 28px 32px 20px;
+    .drawer-header {
+        padding: 20px 24px;
+        border-bottom: 1px solid #f1f5f9;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
-        border-bottom: 1px solid rgba(210, 223, 240, 0.5);
+    }
+
+    .drawer-header h3 {
+        font-size: 1.1rem;
+        font-weight: 800;
+        color: #0f2942;
+        margin: 0;
+    }
+
+    .btn-close-drawer {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        background: #f1f5f9;
+        border: none;
+        color: #64748b;
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+
+    .btn-close-drawer:hover {
+        background: #e2e8f0;
+        color: #0f172a;
+    }
+
+    .drawer-body-content {
+        flex: 1;
+        overflow-y: auto;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+    }
+
+    .drawer-profile-card {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 16px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+    }
+
+    .drawer-avatar {
+        width: 60px;
+        height: 60px;
+        border-radius: 50%;
+        background: #0d9488;
+        color: white;
+        font-size: 1.3rem;
+        font-weight: 800;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
         flex-shrink: 0;
     }
 
-    .modal-head h3 {
-        font-size: 1.4rem;
-        letter-spacing: -0.04em;
+    .drawer-avatar img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
     }
 
-    .btn-close-modal {
-        width: 40px;
-        height: 40px;
+    .drawer-profile-info {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .drawer-profile-name {
+        font-size: 1.1rem;
+        font-weight: 800;
+        color: #0f2942;
+    }
+
+    .drawer-profile-meta {
+        font-size: 0.84rem;
+        color: #64748b;
+    }
+
+    .drawer-section-box {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .drawer-section-title {
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: #64748b;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+
+    .drawer-info-tile {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
         border-radius: 12px;
-        border: 0;
-        background: rgba(113, 135, 165, 0.1);
-        color: var(--muted);
-        cursor: pointer;
-        display: grid;
-        place-items: center;
-        transition: all 0.2s ease;
-    }
-
-    .btn-close-modal:hover {
-        background: rgba(113, 135, 165, 0.2);
-        color: var(--ink);
-    }
-
-    .modal-body {
-        padding: 32px;
-        overflow-y: auto;
-        flex: 1;
-    }
-
-    .form-grid {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 20px;
-    }
-
-    @media (max-width: 640px) {
-        .modal-overlay {
-            padding: 12px;
-        }
-
-        .modal-card {
-            border-radius: 20px;
-            max-height: calc(100vh - 24px);
-        }
-
-        .modal-head {
-            padding: 18px 20px;
-        }
-
-        .modal-body {
-            padding: 20px;
-        }
-
-        .modal-footer {
-            padding: 16px 20px 20px;
-        }
-
-        .form-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .form-group.full {
-            grid-column: span 1;
-        }
-    }
-
-    .form-group {
+        padding: 14px;
         display: flex;
         flex-direction: column;
         gap: 8px;
     }
 
-    .form-group.full {
-        grid-column: span 2;
-    }
-
-    .plan-fields {
-        grid-column: 1 / -1;
-        display: none;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 20px;
-        padding: 16px;
-        border-radius: 18px;
-        background: rgba(248, 251, 255, 0.9);
-        border: 1px solid rgba(210, 223, 240, 0.72);
-    }
-
-    .plan-fields.is-active {
-        display: grid;
-    }
-
-    .plan-inclusions-preview {
-        grid-column: 1 / -1;
-        padding: 14px;
-        border-radius: 14px;
-        background: #ffffff;
-        border: 1px dashed rgba(210, 223, 240, 0.96);
-        color: var(--muted);
-        font-size: 0.84rem;
-        line-height: 1.55;
-    }
-
-    .plan-inclusions-preview strong {
-        display: block;
-        color: var(--ink);
-        margin-bottom: 8px;
-        font-size: 0.88rem;
-    }
-
-    .plan-inclusions-preview ul {
-        display: grid;
-        gap: 6px;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-    }
-
-    .plan-inclusions-preview li {
+    .drawer-info-row {
         display: flex;
-        gap: 8px;
-    }
-
-    .plan-inclusions-preview li::before {
-        content: '✓';
-        color: var(--accent-dark);
-        font-weight: 800;
-    }
-
-    .form-group label {
-        font-size: 0.88rem;
-        font-weight: 700;
-        color: var(--ink);
-    }
-
-    .form-group input,
-    .form-group select,
-    .form-group textarea {
-        height: 48px;
-        padding: 0 16px;
-        border-radius: 14px;
-        border: 1px solid rgba(210, 223, 240, 0.94);
-        background: #fcfdfe;
-        font-size: 0.94rem;
-        color: var(--ink);
-        transition: all 0.2s ease;
-    }
-
-    .form-group textarea {
-        height: auto;
-        padding: 12px 16px;
-    }
-
-    .form-group input:focus,
-    .form-group select:focus,
-    .form-group textarea:focus {
-        outline: none;
-        border-color: var(--accent);
-        box-shadow: 0 0 0 4px rgba(24, 184, 190, 0.08);
-        background: #ffffff;
-    }
-
-    .modal-footer {
-        padding: 24px 32px 32px;
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 12px;
-        border-top: 1px solid rgba(210, 223, 240, 0.4);
-    }
-
-    /* Grid View */
-    .patients-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-        gap: 20px;
-        display: none; /* Hidden by default */
-    }
-
-    .patients-grid.is-active {
-        display: grid;
-    }
-
-    .table-shell.is-hidden {
-        display: none;
-    }
-
-    .patient-card-item {
-        padding: 24px;
-        border-radius: 24px;
-        background: #ffffff;
-        border: 1px solid rgba(210, 223, 240, 0.8);
-        transition: all 0.2s ease;
-        position: relative;
-    }
-
-    .patient-card-item:hover {
-        transform: translateY(-4px);
-        box-shadow: 0 12px 28px rgba(22, 53, 102, 0.08);
-        border-color: var(--accent);
-    }
-
-    .card-head {
-        display: flex;
-        align-items: center;
         justify-content: space-between;
-        margin-bottom: 18px;
+        font-size: 0.88rem;
     }
 
-    .card-avatar {
-        width: 52px;
-        height: 52px;
-        border-radius: 18px;
-        display: grid;
-        place-items: center;
-        background: linear-gradient(135deg, var(--accent) 0%, #1f6eea 100%);
-        color: white;
-        font-size: 1.1rem;
-        font-weight: 800;
+    .drawer-info-row span.label {
+        color: #64748b;
     }
 
-    .card-info h4 {
-        font-size: 1.1rem;
-        font-weight: 800;
-        margin-bottom: 4px;
+    .drawer-info-row span.val {
+        font-weight: 600;
+        color: #0f172a;
     }
 
-    .card-info span {
-        color: var(--muted);
-        font-size: 0.84rem;
-    }
-
-    .card-body {
-        display: grid;
-        gap: 12px;
-        margin-bottom: 20px;
-    }
-
-    .card-detail {
+    .drawer-footer-actions {
+        padding: 20px 24px;
+        border-top: 1px solid #f1f5f9;
         display: flex;
-        align-items: center;
+        flex-direction: column;
         gap: 10px;
-        font-size: 0.88rem;
-        color: var(--ink);
+        background: #ffffff;
     }
 
-    .card-detail i {
-        width: 20px;
-        color: var(--muted);
-        font-size: 0.9rem;
-    }
-
-    .card-footer {
-        display: flex;
+    .btn-drawer-main {
+        width: 100%;
+        padding: 12px;
+        background: #0d9488;
+        color: white;
+        font-size: 0.95rem;
+        font-weight: 700;
+        border-radius: 12px;
+        border: none;
+        display: inline-flex;
         align-items: center;
-        justify-content: space-between;
-        padding-top: 18px;
-        border-top: 1px solid rgba(210, 223, 240, 0.4);
+        justify-content: center;
+        gap: 8px;
+        text-decoration: none;
+        cursor: pointer;
+        box-shadow: 0 4px 14px rgba(13, 148, 136, 0.25);
+        transition: all 0.18s ease;
+    }
+
+    .btn-drawer-main:hover {
+        background: #0f766e;
+    }
+
+    .drawer-secondary-actions-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+
+    .btn-drawer-sub {
+        padding: 10px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        color: #334155;
+        font-size: 0.85rem;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        cursor: pointer;
+        text-decoration: none;
+        transition: all 0.15s ease;
+    }
+
+    .btn-drawer-sub:hover {
+        background: #e2e8f0;
+        color: #0f172a;
+    }
+
+    /* Responsividade */
+    @media (max-width: 900px) {
+        .summary-strip-card {
+            grid-template-columns: 1fr;
+            gap: 16px;
+            padding: 16px;
+        }
+
+        .table-control-bar {
+            flex-direction: column;
+            align-items: stretch;
+        }
+
+        .search-input-wrapper {
+            width: 100%;
+        }
+
+        .patient-slideover-drawer {
+            max-width: 100%;
+        }
     }
 </style>
 @endpush
 
 @section('content')
-<div class="patients-page">
-    <div class="patients-layout">
-        <div class="patients-main">
-            <section class="page-card page-toolbar">
-                <div class="toolbar-note">
-                    <i class="fas fa-staff-snake"></i>
-                    <span>Gerencie o relacionamento, histórico e jornada dos seus pacientes.</span>
-                </div>
+<div class="pacientes-view-container">
 
-                <div class="toolbar-actions">
-                    <button type="button" class="ghost-button" id="openImportModal">
-                        <i class="fas fa-upload"></i>
-                        <span>Importar pacientes</span>
-                    </button>
-                    <button type="button" class="primary-button" id="openNewPatientModal">
+    {{-- CABEÇALHO DA PÁGINA --}}
+    <div class="page-action-header">
+        <div class="page-title-group">
+            <h1>Pacientes</h1>
+            <p>Gerencie seus pacientes em um só lugar.</p>
+        </div>
+
+        <div class="page-buttons-group">
+            <button type="button" class="btn-secondary-action" id="openImportModal">
+                <i class="fas fa-arrow-up-from-bracket"></i>
+                <span>Importar</span>
+            </button>
+            <button type="button" class="btn-primary-teal" id="openNewPatientModal">
+                <i class="fas fa-plus"></i>
+                <span>Novo paciente</span>
+            </button>
+        </div>
+    </div>
+
+    {{-- RESUMO DOS PACIENTES (FAIXA COMPACTA) --}}
+    <section class="summary-strip-card">
+        <div class="summary-indicator-item">
+            <div class="summary-icon-box teal">
+                <i class="fas fa-users"></i>
+            </div>
+            <div class="summary-metric-content">
+                <span class="summary-metric-number">{{ $totalPatients }}</span>
+                <span class="summary-metric-label">pacientes</span>
+            </div>
+        </div>
+
+        <div class="summary-indicator-item">
+            <div class="summary-icon-box blue">
+                <i class="fas fa-user"></i>
+            </div>
+            <div class="summary-metric-content">
+                <span class="summary-metric-number">{{ $activePatients }}</span>
+                <span class="summary-metric-label">ativos</span>
+            </div>
+        </div>
+
+        <div class="summary-indicator-item">
+            <div class="summary-icon-box orange">
+                <i class="fas fa-arrows-rotate"></i>
+            </div>
+            <div class="summary-metric-content">
+                <span class="summary-metric-number">{{ $returnPending }}</span>
+                <span class="summary-metric-label">retornos pendentes</span>
+            </div>
+        </div>
+    </section>
+
+    {{-- BASE DE PACIENTES (CARD PRINCIPAL 100% LARGURA) --}}
+    <div class="patients-main-card">
+
+        {{-- BARRA DE CONTROLES SUPERIOR --}}
+        <div class="table-control-bar">
+            <form action="{{ route('pacientes.index') }}" method="GET" class="search-input-wrapper" id="patientSearchForm">
+                @if(request('status')) <input type="hidden" name="status" value="{{ request('status') }}"> @endif
+                @if(request('modalidade')) <input type="hidden" name="modalidade" value="{{ request('modalidade') }}"> @endif
+                @if(request('preferencia')) <input type="hidden" name="preferencia" value="{{ request('preferencia') }}"> @endif
+                @if(request('consulta')) <input type="hidden" name="consulta" value="{{ request('consulta') }}"> @endif
+                @if(request('per_page')) <input type="hidden" name="per_page" value="{{ request('per_page') }}"> @endif
+
+                <i class="fas fa-magnifying-glass"></i>
+                <input type="text" name="search" id="patientSearchInput" value="{{ request('search') }}" placeholder="Buscar por nome, telefone ou CPF">
+            </form>
+
+            <button type="button" class="btn-filter-toggle {{ $activeFiltersCount > 0 ? 'has-filters' : '' }}" id="toggleFiltersBtn">
+                <i class="fas fa-filter"></i>
+                <span>Filtros</span>
+                @if($activeFiltersCount > 0)
+                    <span class="filter-badge-count">{{ $activeFiltersCount }}</span>
+                @endif
+            </button>
+
+            <div class="view-mode-toggle">
+                <button type="button" class="btn-view-mode is-active" id="viewListBtn" title="Visualização em lista">
+                    <i class="fas fa-list"></i>
+                </button>
+                <button type="button" class="btn-view-mode" id="viewGridBtn" title="Visualização em grade">
+                    <i class="fas fa-table-cells-large"></i>
+                </button>
+            </div>
+        </div>
+
+        {{-- PAINEL EXPANSÍVEL DE FILTROS AVANÇADOS --}}
+        <div class="advanced-filters-panel {{ $activeFiltersCount > 0 ? 'is-open' : '' }}" id="advancedFiltersPanel">
+            <form action="{{ route('pacientes.index') }}" method="GET">
+                @if(request('search'))
+                    <input type="hidden" name="search" value="{{ request('search') }}">
+                @endif
+
+                <div class="filters-grid">
+                    <div class="filter-field-item">
+                        <label>Status</label>
+                        <select name="status">
+                            <option value="">Todos os status</option>
+                            <option value="ativo" {{ request('status') === 'ativo' ? 'selected' : '' }}>Ativo</option>
+                            <option value="novo" {{ request('status') === 'novo' ? 'selected' : '' }}>Novo</option>
+                            <option value="inativo" {{ request('status') === 'inativo' ? 'selected' : '' }}>Inativo</option>
+                        </select>
+                    </div>
+
+                    <div class="filter-field-item">
+                        <label>Modalidade</label>
+                        <select name="modalidade">
+                            <option value="">Todas as modalidades</option>
+                            <option value="avulso" {{ request('modalidade') === 'avulso' ? 'selected' : '' }}>Particular / Avulso</option>
+                            <option value="plano" {{ request('modalidade') === 'plano' ? 'selected' : '' }}>Plano Odontológico</option>
+                        </select>
+                    </div>
+
+                    <div class="filter-field-item">
+                        <label>Preferência Lembrete</label>
+                        <select name="preferencia">
+                            <option value="">Todas as preferências</option>
+                            <option value="whatsapp" {{ request('preferencia') === 'whatsapp' ? 'selected' : '' }}>WhatsApp</option>
+                            <option value="sms" {{ request('preferencia') === 'sms' ? 'selected' : '' }}>SMS</option>
+                            <option value="email" {{ request('preferencia') === 'email' ? 'selected' : '' }}>E-mail</option>
+                        </select>
+                    </div>
+
+                    <div class="filter-field-item">
+                        <label>Última Consulta</label>
+                        <select name="consulta">
+                            <option value="">Qualquer período</option>
+                            <option value="7d" {{ request('consulta') === '7d' ? 'selected' : '' }}>Últimos 7 dias</option>
+                            <option value="30d" {{ request('consulta') === '30d' ? 'selected' : '' }}>Últimos 30 dias</option>
+                            <option value="90d" {{ request('consulta') === '90d' ? 'selected' : '' }}>Há mais de 90 dias</option>
+                        </select>
+                    </div>
+
+                    <div class="filters-actions-item">
+                        <button type="submit" class="btn-apply-filter">Aplicar</button>
+                        <a href="{{ route('pacientes.index') }}" class="btn-clear-filter" title="Limpar filtros">Limpar</a>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        {{-- VISUALIZAÇÃO EM LISTA (TABELA) --}}
+        <div class="table-container-responsive" id="patientsTableView">
+            @if($patients->count() > 0)
+                <table class="clean-patients-table">
+                    <thead>
+                        <tr>
+                            <th>Paciente</th>
+                            <th>Contato</th>
+                            <th>Última consulta</th>
+                            <th>Próximo retorno</th>
+                            <th>Status</th>
+                            <th style="width: 48px; text-align: right;"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($patients as $patient)
+                            @php
+                                $snapshot = $patientSnapshot($patient);
+                            @endphp
+                            <tr onclick="openPatientDrawer({{ json_encode($snapshot) }})">
+                                {{-- Paciente --}}
+                                <td>
+                                    <div class="patient-cell-profile">
+                                        <div class="patient-avatar-circle">
+                                            @if($snapshot['foto_perfil'])
+                                                <img src="{{ $snapshot['foto_perfil'] }}" alt="{{ $snapshot['nome'] }}">
+                                            @else
+                                                {{ $snapshot['initials'] }}
+                                            @endif
+                                        </div>
+                                        <div class="patient-name-info">
+                                            <span class="patient-name-title">{{ $snapshot['nome'] }}</span>
+                                            <span class="patient-meta-sub">{{ $snapshot['age'] }}</span>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                {{-- Contato --}}
+                                <td>
+                                    <div class="contact-cell-content">
+                                        <span class="contact-phone-main">{{ $snapshot['celular'] }}</span>
+                                        <span class="contact-email-sub">{{ $snapshot['email'] ?: 'Sem e-mail' }}</span>
+                                    </div>
+                                </td>
+
+                                {{-- Última consulta --}}
+                                <td>
+                                    <div class="date-cell-content">
+                                        <span class="date-main-text">{{ $snapshot['last_consulta_label'] }}</span>
+                                        <span class="date-sub-text">{{ $snapshot['last_consulta_type'] }}</span>
+                                    </div>
+                                </td>
+
+                                {{-- Próximo retorno --}}
+                                <td>
+                                    <div class="date-cell-content">
+                                        <span class="date-main-text">{{ $snapshot['next_consulta_label'] }}</span>
+                                        <span class="date-sub-text">{{ $snapshot['next_consulta_sub'] }}</span>
+                                    </div>
+                                </td>
+
+                                {{-- Status --}}
+                                <td>
+                                    <span class="status-badge {{ $snapshot['status']['class'] }}">
+                                        {{ $snapshot['status']['label'] }}
+                                    </span>
+                                </td>
+
+                                {{-- Ações (3 pontos) --}}
+                                <td style="text-align: right;" onclick="event.stopPropagation();">
+                                    <div class="action-dropdown-wrapper">
+                                        <button type="button" class="btn-action-dots" onclick="toggleActionMenu(this, event)">
+                                            <i class="fas fa-ellipsis-vertical"></i>
+                                        </button>
+                                        <div class="actions-popover-menu">
+                                            <a href="{{ route('pacientes.show', $patient->id) }}" class="action-popover-item">
+                                                <i class="fas fa-folder-open"></i>
+                                                <span>Abrir prontuário</span>
+                                            </a>
+                                            <a href="{{ route('agenda.index', ['patient_id' => $patient->id]) }}" class="action-popover-item">
+                                                <i class="fas fa-calendar-plus"></i>
+                                                <span>Novo agendamento</span>
+                                            </a>
+                                            <button type="button" class="action-popover-item" onclick="openEditPatientModal({{ json_encode($patient) }})">
+                                                <i class="fas fa-pen-to-square"></i>
+                                                <span>Editar cadastro</span>
+                                            </button>
+                                            @if($patient->celular)
+                                                <a href="https://wa.me/55{{ preg_replace('/\D/', '', $patient->celular) }}" target="_blank" class="action-popover-item">
+                                                    <i class="fab fa-whatsapp"></i>
+                                                    <span>Conversar no WhatsApp</span>
+                                                </a>
+                                            @endif
+                                            <div style="height: 1px; background: #f1f5f9; margin: 4px 0;"></div>
+                                            <button type="button" class="action-popover-item text-danger" onclick="confirmDeletePatient({{ $patient->id }}, '{{ addslashes($patient->nome) }}')">
+                                                <i class="fas fa-trash"></i>
+                                                <span>Excluir paciente</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @else
+                <div class="empty-patients-state">
+                    <i class="fas fa-user-group"></i>
+                    <h3>Nenhum paciente encontrado</h3>
+                    <p>Tente ajustar os filtros de busca ou cadastre um novo paciente para começar.</p>
+                    <button type="button" class="btn-primary-teal" style="margin-top: 8px;" onclick="document.getElementById('openNewPatientModal').click();">
                         <i class="fas fa-plus"></i>
                         <span>Novo paciente</span>
                     </button>
                 </div>
-            </section>
-
-            <section class="metrics-grid">
-                <article class="metric-card">
-                    <div class="metric-icon is-teal">
-                        <i class="fas fa-user-group"></i>
-                    </div>
-                    <div class="metric-copy">
-                        <span>Total de pacientes</span>
-                        <strong>{{ number_format($totalPatients, 0, ',', '.') }}</strong>
-                        <div class="metric-trend {{ $trends['total']['class'] }}">
-                            <i class="fas {{ $trends['total']['icon'] }}"></i>
-                            <span>{{ $trends['total']['label'] }}</span>
-                        </div>
-                    </div>
-                </article>
-
-                <article class="metric-card">
-                    <div class="metric-icon is-blue">
-                        <i class="far fa-user"></i>
-                    </div>
-                    <div class="metric-copy">
-                        <span>Pacientes ativos</span>
-                        <strong>{{ number_format($activePatients, 0, ',', '.') }}</strong>
-                        <div class="metric-trend {{ $trends['active']['class'] }}">
-                            <i class="fas {{ $trends['active']['icon'] }}"></i>
-                            <span>{{ $trends['active']['label'] }}</span>
-                        </div>
-                    </div>
-                </article>
-
-                <article class="metric-card">
-                    <div class="metric-icon is-purple">
-                        <i class="fas fa-cake-candles"></i>
-                    </div>
-                    <div class="metric-copy">
-                        <span>Aniversariantes do mês</span>
-                        <strong>{{ number_format($birthdaysMonth, 0, ',', '.') }}</strong>
-                        <div class="metric-trend {{ $trends['birthdays']['class'] }}">
-                            <i class="fas {{ $trends['birthdays']['icon'] }}"></i>
-                            <span>{{ $trends['birthdays']['label'] }}</span>
-                        </div>
-                    </div>
-                </article>
-
-                <article class="metric-card">
-                    <div class="metric-icon is-orange">
-                        <i class="fas fa-rotate"></i>
-                    </div>
-                    <div class="metric-copy">
-                        <span>Retorno pendente</span>
-                        <strong>{{ number_format($returnPending, 0, ',', '.') }}</strong>
-                        <div class="metric-trend {{ $trends['returns']['class'] }}">
-                            <i class="fas {{ $trends['returns']['icon'] }}"></i>
-                            <span>{{ $trends['returns']['label'] }}</span>
-                        </div>
-                    </div>
-                </article>
-            </section>
-
-            <section class="patient-table-card">
-                <div class="table-header">
-                    <div>
-                        <h3>Base de pacientes</h3>
-                        <p>Visualize contatos, retornos, profissional responsável e indicadores do atendimento.</p>
-                    </div>
-                </div>
-
-                <div class="table-controls">
-                    <form action="{{ route('pacientes.index') }}" method="GET" class="search-field">
-                        @foreach(request()->except('search', 'page') as $key => $value)
-                            <input type="hidden" name="{{ $key }}" value="{{ $value }}">
-                        @endforeach
-                        <i class="fas fa-search"></i>
-                        <input type="text" name="search" value="{{ request('search') }}" placeholder="Buscar paciente...">
-                        <button type="submit" class="search-btn">Buscar</button>
-                    </form>
-
-                    <div class="dropdown-wrapper">
-                        <button type="button" class="filter-chip dropdown-trigger">
-                            <span>Status</span>
-                            <i class="fas fa-chevron-down" style="font-size: 0.7rem;"></i>
-                        </button>
-                        <div class="dropdown-menu">
-                            <a href="{{ request()->fullUrlWithQuery(['status' => 'ativo']) }}" class="dropdown-item">Ativos</a>
-                            <a href="{{ request()->fullUrlWithQuery(['status' => 'inativo']) }}" class="dropdown-item">Inativos</a>
-                            <a href="{{ request()->fullUrlWithQuery(['status' => 'novo']) }}" class="dropdown-item">Novos</a>
-                            <a href="{{ request()->url() }}" class="dropdown-item">Limpar filtro</a>
-                        </div>
-                    </div>
-
-                    <div class="dropdown-wrapper">
-                        <button type="button" class="filter-chip dropdown-trigger">
-                            <span>Preferência</span>
-                            <i class="fas fa-chevron-down" style="font-size: 0.7rem;"></i>
-                        </button>
-                        <div class="dropdown-menu">
-                            <a href="{{ request()->fullUrlWithQuery(['preferencia' => 'whatsapp']) }}" class="dropdown-item">WhatsApp</a>
-                            <a href="{{ request()->fullUrlWithQuery(['preferencia' => 'email']) }}" class="dropdown-item">E-mail</a>
-                            <a href="{{ request()->fullUrlWithQuery(['preferencia' => 'sms']) }}" class="dropdown-item">SMS</a>
-                            <a href="{{ request()->url() }}" class="dropdown-item">Limpar filtro</a>
-                        </div>
-                    </div>
-
-                    <div class="dropdown-wrapper">
-                        <button type="button" class="filter-chip dropdown-trigger">
-                            <span>Modalidade</span>
-                            <i class="fas fa-chevron-down" style="font-size: 0.7rem;"></i>
-                        </button>
-                        <div class="dropdown-menu">
-                            <a href="{{ request()->fullUrlWithQuery(['modalidade' => 'plano']) }}" class="dropdown-item">Pacientes em plano</a>
-                            <a href="{{ request()->fullUrlWithQuery(['modalidade' => 'avulso']) }}" class="dropdown-item">Consultas avulsas</a>
-                            <a href="{{ request()->url() }}" class="dropdown-item">Limpar filtro</a>
-                        </div>
-                    </div>
-
-                    <div class="dropdown-wrapper">
-                        <button type="button" class="filter-chip dropdown-trigger">
-                            <span>Última consulta</span>
-                            <i class="fas fa-chevron-down" style="font-size: 0.7rem;"></i>
-                        </button>
-                        <div class="dropdown-menu">
-                            <a href="{{ request()->fullUrlWithQuery(['consulta' => '7d']) }}" class="dropdown-item">Últimos 7 dias</a>
-                            <a href="{{ request()->fullUrlWithQuery(['consulta' => '30d']) }}" class="dropdown-item">Últimos 30 dias</a>
-                            <a href="{{ request()->fullUrlWithQuery(['consulta' => '90d']) }}" class="dropdown-item">Mais de 90 dias</a>
-                            <a href="{{ request()->url() }}" class="dropdown-item">Limpar filtro</a>
-                        </div>
-                    </div>
-
-                    <button type="button" class="filter-chip" id="openSegmentModal">
-                        <i class="fas fa-plus"></i>
-                        <span>Segmentar</span>
-                    </button>
-
-                    <div class="view-toggle">
-                        <button type="button" class="view-button active" data-view="table">
-                            <i class="fas fa-table"></i>
-                        </button>
-                        <button type="button" class="view-button" data-view="grid">
-                            <i class="fas fa-border-all"></i>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="table-meta">
-                    Mostrando {{ $patients->firstItem() ?? 0 }}-{{ $patients->lastItem() ?? 0 }} de {{ number_format($patients->total(), 0, ',', '.') }} pacientes
-                </div>
-
-                <div class="patients-grid">
-                    @forelse ($patients as $patient)
-                        @php
-                            $snapshot = $patientSnapshot($patient);
-                        @endphp
-                        <article class="patient-card-item">
-                            <div class="card-head">
-                                <div class="card-avatar">
-                                    @if(!empty($snapshot['foto_perfil']))
-                                        <img src="{{ $snapshot['foto_perfil'] }}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">
-                                    @else
-                                        {{ $snapshot['initials'] }}
-                                    @endif
-                                </div>
-                                <div class="status-badge {{ $snapshot['status']['class'] }}">{{ $snapshot['status']['label'] }}</div>
-                            </div>
-                            
-                            <div class="card-body">
-                                <div class="card-info">
-                                    <h4>{{ $patient->nome }}</h4>
-                                    <span>{{ $snapshot['age'] }}</span>
-                                </div>
-                                
-                                <div class="card-detail">
-                                    <i class="fas fa-phone"></i>
-                                    <span>{{ $patient->celular }}</span>
-                                </div>
-                                
-                                <div class="card-detail">
-                                    <i class="far fa-calendar-check"></i>
-                                    <span>Última: {{ $snapshot['last_consulta_label'] }}</span>
-                                </div>
-
-                                <div class="card-detail">
-                                    <i class="fas fa-stethoscope"></i>
-                                    <span>{{ $snapshot['dentist'] }}</span>
-                                </div>
-
-                                <div class="card-detail">
-                                    <i class="fas fa-id-card"></i>
-                                    <span>{{ $snapshot['modalidade_atendimento'] === 'plano' ? 'Plano ' . $snapshot['plan_name'] : 'Consulta avulsa' }}</span>
-                                </div>
-                            </div>
-
-                            <div class="card-footer">
-                                <div class="tag-group" style="gap: 4px;">
-                                    @foreach ($snapshot['tags'] as $tag)
-                                        <span class="tag-item">{{ $tag }}</span>
-                                    @endforeach
-                                </div>
-                                <div class="action-group">
-                                    <button type="button" class="view-patient-btn" data-snapshot="{{ json_encode($snapshot) }}" style="background: none; border: none; color: var(--muted); cursor: pointer;"><i class="far fa-eye"></i></button>
-                                    <button type="button" class="edit-patient-btn" data-patient="{{ json_encode($patient) }}" style="background: none; border: none; color: var(--muted); cursor: pointer;"><i class="far fa-pen-to-square"></i></button>
-                                </div>
-                            </div>
-                        </article>
-                    @empty
-                        <div style="grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--muted); background: #ffffff; border-radius: 24px; border: 1px dashed var(--line);">
-                            Nenhum paciente encontrado para os filtros selecionados.
-                        </div>
-                    @endforelse
-                </div>
-                <div class="table-shell">
-                    <table class="patients-table">
-                        <thead>
-                            <tr>
-                                <th class="check-cell"><input type="checkbox" class="table-check"></th>
-                                <th>Paciente</th>
-                                <th>Contato</th>
-                                <th>Plano</th>
-                                <th>Última consulta</th>
-                                <th>Próxima consulta</th>
-                                <th>Dentista responsável</th>
-                                <th>Status</th>
-                                <th>Tags</th>
-                                <th>Ações</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @forelse ($patients as $patient)
-                                @php
-                                    $snapshot = $patientSnapshot($patient);
-                                @endphp
-                                <tr>
-                                    <td class="check-cell"><input type="checkbox" class="table-check"></td>
-                                    <td>
-                                        <div class="patient-cell">
-                                            <div class="patient-avatar">
-                                                @if(!empty($snapshot['foto_perfil']))
-                                                    <img src="{{ $snapshot['foto_perfil'] }}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">
-                                                @else
-                                                    {{ $snapshot['initials'] }}
-                                                @endif
-                                            </div>
-                                            <div>
-                                                <div class="patient-name">{{ $patient->nome }}</div>
-                                                <span class="patient-subtitle">{{ $snapshot['age'] }}</span>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td class="contact-cell">
-                                        {{ $patient->celular }}
-                                        <small>{{ $patient->email ?: 'Sem e-mail cadastrado' }}</small>
-                                    </td>
-                                    <td>
-                                        <span class="plan-pill {{ $snapshot['modalidade_atendimento'] === 'plano' ? 'is-plan' : '' }}">
-                                            <i class="fas {{ $snapshot['modalidade_atendimento'] === 'plano' ? 'fa-id-card' : 'fa-receipt' }}"></i>
-                                            {{ $snapshot['modalidade_atendimento'] === 'plano' ? $snapshot['plan_name'] : 'Avulso' }}
-                                        </span>
-                                        <span class="table-date-sub">
-                                            {{ $snapshot['modalidade_atendimento'] === 'plano' ? $snapshot['plan_value'] . ' / ' . $snapshot['plan_recurrence'] : 'Por consulta' }}
-                                        </span>
-                                    </td>
-                                    <td>
-                                        {{ $snapshot['last_consulta_label'] }}
-                                        <span class="table-date-sub">{{ $snapshot['treatment'] }}</span>
-                                    </td>
-                                    <td>
-                                        {{ $snapshot['next_consulta_label'] }}
-                                        <span class="table-date-sub">{{ $snapshot['next_consulta'] ? 'Retorno agendado' : 'Sem retorno definido' }}</span>
-                                    </td>
-                                    <td>{{ $snapshot['dentist'] }}</td>
-                                    <td>
-                                        <span class="status-pill {{ $snapshot['status']['class'] }}">{{ $snapshot['status']['label'] }}</span>
-                                    </td>
-                                    <td>
-                                        <div class="tag-list">
-                                            @forelse ($snapshot['tags'] as $tag)
-                                                <span class="tag-chip">{{ $tag }}</span>
-                                            @empty
-                                                <span class="tag-chip">Sem tag</span>
-                                            @endforelse
-                                        </div>
-                                    </td>
-                                    <td>
-                                        <div class="action-group">
-                                            <button type="button" class="view-patient-btn" data-snapshot="{{ json_encode($snapshot) }}" aria-label="Visualizar"><i class="far fa-eye"></i></button>
-                                            <button type="button" class="edit-patient-btn" data-patient="{{ json_encode($patient) }}" aria-label="Editar"><i class="far fa-pen-to-square"></i></button>
-                                            <form action="{{ route('pacientes.destroy', $patient) }}" method="POST" onsubmit="return confirm('Tem certeza que deseja remover este paciente?')">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" aria-label="Excluir" style="color: var(--danger);"><i class="far fa-trash-can"></i></button>
-                                            </form>
-                                        </div>
-                                    </td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="10" style="padding: 34px; text-align: center; color: var(--muted);">
-                                        Nenhum paciente cadastrado até o momento.
-                                    </td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
-
-                <div class="table-footer">
-                    <div class="pagination-meta">
-                        <span>Itens por página:</span>
-                        <div class="dropdown-wrapper">
-                            <span class="page-size" style="cursor: pointer;">{{ request('per_page', 10) }} <i class="fas fa-chevron-down" style="font-size: 0.7rem; margin-left: 8px;"></i></span>
-                        </div>
-                    </div>
-
-                    <div class="pagination">
-                        {{ $patients->links('pagination::bootstrap-4') }}
-                    </div>
-                </div>
-            </section>
+            @endif
         </div>
 
-        <aside class="patients-sidebar">
-            <section class="side-card">
-                <div class="side-card-head">
-                    <h4>Perfil em destaque</h4>
-                    <i class="fas fa-ellipsis"></i>
-                </div>
-
-                @if ($featuredPatient && $featuredSnapshot)
-                    <div class="featured-person">
-                        <div class="featured-avatar" id="side-avatar">
-                            @if(!empty($featuredSnapshot['foto_perfil']))
-                                <img src="{{ $featuredSnapshot['foto_perfil'] }}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">
-                            @else
-                                {{ $featuredSnapshot['initials'] }}
-                            @endif
-                        </div>
-                        <div>
-                            <div class="featured-name" id="side-nome">{{ $featuredPatient->nome }}</div>
-                            <div class="featured-meta">
-                                <span id="side-age">{{ $featuredSnapshot['age'] }}</span>
-                                <span id="side-cpf">@if ($featuredPatient->cpf) • CPF {{ $featuredPatient->cpf }} @endif</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="featured-contact-list">
-                        <div class="featured-contact">
-                            <i class="fas fa-phone"></i>
-                            <span id="side-celular">{{ $featuredPatient->celular }}</span>
-                        </div>
-                        <div class="featured-contact">
-                            <i class="far fa-envelope"></i>
-                            <span id="side-email">{{ $featuredPatient->email ?: 'Sem e-mail cadastrado' }}</span>
-                        </div>
-                    </div>
-
-                    <div class="featured-section featured-detail-list">
-                        <div class="featured-detail">
-                            <i class="far fa-calendar"></i>
-                            <div>
-                                <strong>Última consulta</strong>
-                                <div class="featured-meta" id="side-last-date">{{ $featuredSnapshot['last_consulta_label'] }}</div>
-                            </div>
-                        </div>
-                        <div class="featured-detail">
-                            <i class="far fa-calendar-check"></i>
-                            <div>
-                                <strong>Próximo retorno</strong>
-                                <div class="featured-meta" id="side-next-date">{{ $featuredSnapshot['next_consulta_label'] }}</div>
-                            </div>
-                        </div>
-                        <div class="featured-detail">
-                            <i class="fas fa-id-card"></i>
-                            <div>
-                                <strong>Modalidade</strong>
-                                <div class="featured-meta" id="side-plan-label">
-                                    {{ $featuredSnapshot['modalidade_atendimento'] === 'plano' ? 'Plano ' . $featuredSnapshot['plan_name'] . ' - ' . $featuredSnapshot['plan_value'] . ' / ' . $featuredSnapshot['plan_recurrence'] : 'Consulta avulsa' }}
-                                </div>
-                                @if ($featuredSnapshot['modalidade_atendimento'] === 'plano' && count($featuredSnapshot['plan_items']))
-                                    <ul class="featured-plan-list" id="side-plan-items">
-                                        @foreach ($featuredSnapshot['plan_items'] as $item)
-                                            <li><i class="fas fa-check"></i><span>{{ $item }}</span></li>
-                                        @endforeach
-                                    </ul>
+        {{-- VISUALIZAÇÃO EM GRADE (GRID VIEW) --}}
+        <div class="patients-grid-view" id="patientsGridView">
+            @foreach($patients as $patient)
+                @php
+                    $snapshot = $patientSnapshot($patient);
+                @endphp
+                <div class="patient-grid-card" onclick="openPatientDrawer({{ json_encode($snapshot) }})">
+                    <div class="grid-card-head">
+                        <div class="patient-cell-profile">
+                            <div class="patient-avatar-circle">
+                                @if($snapshot['foto_perfil'])
+                                    <img src="{{ $snapshot['foto_perfil'] }}" alt="{{ $snapshot['nome'] }}">
                                 @else
-                                    <ul class="featured-plan-list" id="side-plan-items"></ul>
+                                    {{ $snapshot['initials'] }}
                                 @endif
                             </div>
-                        </div>
-                        <div class="featured-detail">
-                            <i class="fas fa-tooth"></i>
-                            <div>
-                                <strong>Tratamento atual</strong>
-                                <div class="featured-meta" id="side-treatment">{{ $featuredSnapshot['treatment'] }}</div>
+                            <div class="patient-name-info">
+                                <span class="patient-name-title">{{ $snapshot['nome'] }}</span>
+                                <span class="patient-meta-sub">{{ $snapshot['age'] }}</span>
                             </div>
                         </div>
-                        <div class="featured-detail">
-                            <i class="far fa-note-sticky"></i>
-                            <div>
-                                <strong>Observação</strong>
-                                <div class="featured-observation" id="side-obs">
-                                    {{ $featuredPatient->observacoes ?: 'Paciente com histórico consistente e acompanhamento recorrente pela equipe.' }}
-                                </div>
-                            </div>
+                        <span class="status-badge {{ $snapshot['status']['class'] }}">
+                            {{ $snapshot['status']['label'] }}
+                        </span>
+                    </div>
+
+                    <div class="grid-card-body">
+                        <div class="grid-card-row">
+                            <span>Telefone:</span>
+                            <strong style="color: #334155;">{{ $snapshot['celular'] }}</strong>
                         </div>
-                    </div>
-
-                    <a href="{{ route('pacientes.show', $featuredPatient) }}" class="full-button" id="side-btn-prontuario" style="text-decoration: none; display: flex; align-items: center; justify-content: center;">Abrir prontuário</a>
-                @else
-                    <div class="empty-sidebar">
-                        Cadastre pacientes para começar a acompanhar perfis, retornos e oportunidades de relacionamento.
-                    </div>
-                @endif
-            </section>
-
-            <section class="side-card">
-                <div class="side-card-head">
-                    <h4>Segmentações rápidas</h4>
-                </div>
-
-                <div class="segment-grid">
-                    <div class="segment-card">
-                        <i class="far fa-gem"></i>
-                        <strong>{{ $segments['vip'] }}</strong>
-                        <span>Pacientes recorrentes</span>
-                    </div>
-                    <div class="segment-card">
-                        <i class="far fa-calendar-plus"></i>
-                        <strong>{{ $segments['first'] }}</strong>
-                        <span>Primeira consulta</span>
-                    </div>
-                    <div class="segment-card">
-                        <i class="far fa-face-frown"></i>
-                        <strong>{{ $segments['inactive'] }}</strong>
-                        <span>Inativos 90 dias</span>
-                    </div>
-                    <div class="segment-card">
-                        <i class="fab fa-whatsapp"></i>
-                        <strong>{{ $segments['whatsapp'] }}</strong>
-                        <span>Preferem WhatsApp</span>
-                    </div>
-                    <div class="segment-card">
-                        <i class="fas fa-cake-candles"></i>
-                        <strong>{{ $birthdaysMonth }}</strong>
-                        <span>Aniversariantes</span>
-                    </div>
-                    <div class="segment-card">
-                        <i class="fas fa-stethoscope"></i>
-                        <strong>{{ $segments['post'] }}</strong>
-                        <span>Pós-consulta recente</span>
-                    </div>
-                    <div class="segment-card">
-                        <i class="fas fa-id-card"></i>
-                        <strong>{{ $segments['plan'] }}</strong>
-                        <span>Pacientes em plano</span>
-                    </div>
-                    <div class="segment-card">
-                        <i class="fas fa-receipt"></i>
-                        <strong>{{ $segments['single'] }}</strong>
-                        <span>Consultas avulsas</span>
+                        <div class="grid-card-row">
+                            <span>Última consulta:</span>
+                            <span style="color: #334155;">{{ $snapshot['last_consulta_label'] }}</span>
+                        </div>
+                        <div class="grid-card-row">
+                            <span>Próximo retorno:</span>
+                            <span style="color: #334155;">{{ $snapshot['next_consulta_label'] }}</span>
+                        </div>
                     </div>
                 </div>
-            </section>
+            @endforeach
+        </div>
 
-            <section class="side-card">
-                <div class="side-card-head">
-                    <h4>Lembretes</h4>
+        {{-- RODAPÉ COM PAGINAÇÃO --}}
+        @if($patients->total() > 0)
+            <div class="table-pagination-footer">
+                <div class="pagination-counter-info">
+                    Mostrando {{ $patients->firstItem() }}–{{ $patients->lastItem() }} de {{ $patients->total() }} pacientes
                 </div>
 
-                <div class="reminder-list">
-                    <div class="reminder-item">
-                        <div style="display: flex; align-items: flex-start; gap: 10px;">
-                            <i class="far fa-calendar-xmark"></i>
-                            <div>
-                                <div>{{ $reminders['no_return_6m'] }} pacientes sem retorno há 6 meses</div>
-                                <small>Boa oportunidade para reativação</small>
-                            </div>
-                        </div>
-                        <i class="fas fa-chevron-right" style="color: var(--muted);"></i>
-                    </div>
+                <div class="pagination-controls-wrap">
+                    {{-- Botão Anterior --}}
+                    @if($patients->onFirstPage())
+                        <span class="page-nav-btn disabled">&lsaquo; Anterior</span>
+                    @else
+                        <a href="{{ $patients->previousPageUrl() }}" class="page-nav-btn">&lsaquo; Anterior</a>
+                    @endif
 
-                    <div class="reminder-item">
-                        <div style="display: flex; align-items: flex-start; gap: 10px;">
-                            <i class="far fa-address-card"></i>
-                            <div>
-                                <div>{{ $reminders['incomplete'] }} fichas cadastrais incompletas</div>
-                                <small>Revise CPF e e-mail ausentes</small>
-                            </div>
-                        </div>
-                        <i class="fas fa-chevron-right" style="color: var(--muted);"></i>
-                    </div>
+                    {{-- Páginas --}}
+                    @foreach($patients->getUrlRange(max(1, $patients->currentPage() - 2), min($patients->lastPage(), $patients->currentPage() + 2)) as $page => $url)
+                        <a href="{{ $url }}" class="page-nav-btn {{ $page == $patients->currentPage() ? 'is-active' : '' }}">{{ $page }}</a>
+                    @endforeach
 
-                    <div class="reminder-item">
-                        <div style="display: flex; align-items: flex-start; gap: 10px;">
-                            <i class="fas fa-cake-candles"></i>
-                            <div>
-                                <div>{{ $reminders['upcoming_birthdays'] }} aniversariantes na próxima semana</div>
-                                <small>Envie uma mensagem personalizada</small>
-                            </div>
-                        </div>
-                        <i class="fas fa-chevron-right" style="color: var(--muted);"></i>
-                    </div>
+                    {{-- Botão Próxima --}}
+                    @if($patients->hasMorePages())
+                        <a href="{{ $patients->nextPageUrl() }}" class="page-nav-btn">Próxima &rsaquo;</a>
+                    @else
+                        <span class="page-nav-btn disabled">Próxima &rsaquo;</span>
+                    @endif
+
+                    {{-- Seletor de itens por página --}}
+                    <select class="per-page-selector" onchange="changePerPage(this.value)">
+                        <option value="10" {{ request('per_page', 10) == 10 ? 'selected' : '' }}>10 por página</option>
+                        <option value="25" {{ request('per_page') == 25 ? 'selected' : '' }}>25 por página</option>
+                        <option value="50" {{ request('per_page') == 50 ? 'selected' : '' }}>50 por página</option>
+                    </select>
                 </div>
-            </section>
-        </aside>
+            </div>
+        @endif
+
     </div>
+
 </div>
 
-<!-- Modal Novo Paciente -->
+{{-- DRAWER LATERAL DESLIZANTE (SLIDE-OVER DETALHES DO PACIENTE) --}}
+<div class="drawer-backdrop" id="patientDrawerBackdrop" onclick="closePatientDrawer()"></div>
+<aside class="patient-slideover-drawer" id="patientSlideoverDrawer">
+    <div class="drawer-header">
+        <h3>Detalhes do Paciente</h3>
+        <button type="button" class="btn-close-drawer" onclick="closePatientDrawer()" aria-label="Fechar">
+            <i class="fas fa-times"></i>
+        </button>
+    </div>
+
+    <div class="drawer-body-content">
+        {{-- Card de Perfil --}}
+        <div class="drawer-profile-card">
+            <div class="drawer-avatar" id="drawerAvatar"></div>
+            <div class="drawer-profile-info">
+                <span class="drawer-profile-name" id="drawerName"></span>
+                <span class="drawer-profile-meta" id="drawerAgeCpf"></span>
+                <div style="margin-top: 4px;">
+                    <span class="status-badge" id="drawerStatusBadge"></span>
+                </div>
+            </div>
+        </div>
+
+        {{-- Seção Contato --}}
+        <div class="drawer-section-box">
+            <span class="drawer-section-title">Informações de Contato</span>
+            <div class="drawer-info-tile">
+                <div class="drawer-info-row">
+                    <span class="label">Telefone / WhatsApp</span>
+                    <span class="val" id="drawerPhone"></span>
+                </div>
+                <div class="drawer-info-row">
+                    <span class="label">E-mail</span>
+                    <span class="val" id="drawerEmail"></span>
+                </div>
+                <div class="drawer-info-row">
+                    <span class="label">Preferência de lembrete</span>
+                    <span class="val" id="drawerReminderPref" style="text-transform: capitalize;"></span>
+                </div>
+            </div>
+        </div>
+
+        {{-- Seção Atendimento & Modalidade --}}
+        <div class="drawer-section-box">
+            <span class="drawer-section-title">Modalidade & Plano</span>
+            <div class="drawer-info-tile">
+                <div class="drawer-info-row">
+                    <span class="label">Modalidade</span>
+                    <span class="val" id="drawerModalidade"></span>
+                </div>
+                <div id="drawerPlanDetails" style="display: none; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px dashed #e2e8f0;">
+                    <div class="drawer-info-row">
+                        <span class="label">Plano contratado</span>
+                        <span class="val" id="drawerPlanName"></span>
+                    </div>
+                    <div class="drawer-info-row">
+                        <span class="label">Valor e vigência</span>
+                        <span class="val" id="drawerPlanPriceRecurrence"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {{-- Seção Histórico Clínico --}}
+        <div class="drawer-section-box">
+            <span class="drawer-section-title">Histórico de Consultas</span>
+            <div class="drawer-info-tile">
+                <div class="drawer-info-row">
+                    <span class="label">Última consulta</span>
+                    <span class="val" id="drawerLastDate"></span>
+                </div>
+                <div class="drawer-info-row">
+                    <span class="label">Dentista</span>
+                    <span class="val" id="drawerDentist"></span>
+                </div>
+                <div class="drawer-info-row">
+                    <span class="label">Próximo retorno</span>
+                    <span class="val" id="drawerNextDate"></span>
+                </div>
+            </div>
+        </div>
+
+        {{-- Observações Fixas --}}
+        <div class="drawer-section-box">
+            <span class="drawer-section-title">Observações Clínicas</span>
+            <div class="drawer-info-tile" style="background: #fffbeb; border-color: #fef3c7;">
+                <p id="drawerObservacoes" style="margin: 0; font-size: 0.88rem; color: #92400e; line-height: 1.5;"></p>
+            </div>
+        </div>
+    </div>
+
+    {{-- Rodapé do Drawer --}}
+    <div class="drawer-footer-actions">
+        <a href="#" id="drawerProntuarioBtn" class="btn-drawer-main">
+            <i class="fas fa-folder-open"></i>
+            <span>Abrir prontuário completo</span>
+        </a>
+
+        <div class="drawer-secondary-actions-row">
+            <button type="button" id="drawerEditBtn" class="btn-drawer-sub">
+                <i class="fas fa-pen-to-square"></i>
+                <span>Editar cadastro</span>
+            </button>
+            <a href="#" id="drawerAgendaBtn" class="btn-drawer-sub">
+                <i class="fas fa-calendar-plus"></i>
+                <span>Agendar consulta</span>
+            </a>
+        </div>
+    </div>
+</aside>
+
+{{-- MODAL: NOVO PACIENTE --}}
 <div class="modal-overlay" id="newPatientModal">
-    <div class="modal-card">
+    <div class="modal-card" style="max-width: 600px;">
         <div class="modal-head">
             <h3>Novo Paciente</h3>
             <button type="button" class="btn-close-modal close-modal"><i class="fas fa-times"></i></button>
         </div>
-        <form action="{{ route('pacientes.store') }}" method="POST" enctype="multipart/form-data" id="newPatientForm">
+        <form action="{{ route('pacientes.store') }}" method="POST" enctype="multipart/form-data">
             @csrf
             <div class="modal-body">
-                {{-- Área da Foto de Perfil --}}
-                <div class="form-group full" style="display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 20px; border-bottom: 1px solid var(--line); padding-bottom: 20px;">
-                    <label style="font-weight: 700; color: var(--ink);">Foto de Perfil</label>
-                    <div style="position: relative; width: 100px; height: 100px; border-radius: 50%; overflow: hidden; background: #eef7ff; border: 2px solid var(--accent); display: grid; place-items: center;" id="new-photo-preview-container">
-                        <img id="new-photo-preview" src="" style="width: 100%; height: 100%; object-fit: cover; display: none;">
-                        <i class="fas fa-user" id="new-photo-placeholder" style="font-size: 3rem; color: var(--muted);"></i>
-                    </div>
-                    <div style="display: flex; gap: 10px;">
-                        <button type="button" class="ghost-button" onclick="triggerFileInput('new')" style="padding: 6px 14px; font-size: 0.82rem;"><i class="fas fa-upload"></i> Upload</button>
-                        <button type="button" class="ghost-button" onclick="startWebcam('new')" style="padding: 6px 14px; font-size: 0.82rem;"><i class="fas fa-camera"></i> Webcam</button>
-                    </div>
-                    <input type="file" name="foto_perfil_file" id="new_foto_perfil_file" accept="image/*" style="display: none;" onchange="previewFile(this, 'new')">
-                    <input type="hidden" name="foto_perfil_base64" id="new_foto_perfil_base64">
-                    
-                    {{-- Vídeo e captura da Webcam --}}
-                    <div id="new-webcam-container" style="display: none; flex-direction: column; align-items: center; gap: 10px; width: 100%; max-width: 320px; margin-top: 15px;">
-                        <video id="new-webcam-video" autoplay playsinline style="width: 100%; max-width: 320px; height: 240px; border-radius: 12px; background: #000; transform: scaleX(-1);"></video>
-                        <div style="display: flex; gap: 8px;">
-                            <button type="button" class="primary-button" onclick="capturePhoto('new')" style="padding: 6px 12px; font-size: 0.8rem;"><i class="fas fa-circle-dot"></i> Capturar</button>
-                            <button type="button" class="ghost-button" onclick="stopWebcam('new')" style="padding: 6px 12px; font-size: 0.8rem;"><i class="fas fa-times"></i> Cancelar</button>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="form-grid">
-                    <div class="form-group full">
-                        <label>Nome Completo</label>
-                        <input type="text" name="nome" required placeholder="Ex: João Silva">
+                <div class="form-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+                    <div class="form-group" style="grid-column: span 2;">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Nome Completo *</label>
+                        <input type="text" name="nome" required style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;" placeholder="Ex: João da Silva">
                     </div>
                     <div class="form-group">
-                        <label>Celular / WhatsApp</label>
-                        <input type="text" name="celular" required placeholder="(00) 00000-0000">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Celular / WhatsApp *</label>
+                        <input type="text" name="celular" required style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;" placeholder="(00) 00000-0000">
                     </div>
                     <div class="form-group">
-                        <label>CPF</label>
-                        <input type="text" name="cpf" placeholder="000.000.000-00">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">CPF</label>
+                        <input type="text" name="cpf" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;" placeholder="000.000.000-00">
                     </div>
                     <div class="form-group">
-                        <label>E-mail</label>
-                        <input type="email" name="email" placeholder="email@exemplo.com">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">E-mail</label>
+                        <input type="email" name="email" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;" placeholder="email@exemplo.com">
                     </div>
                     <div class="form-group">
-                        <label>Data de Nascimento</label>
-                        <input type="date" name="data_nascimento" id="new_data_nascimento" onchange="onBirthdateChange('new')">
-                        <span id="new_age_badge" style="font-size: 0.82rem; font-weight: 700; color: var(--accent); margin-top: 6px; display: none;"></span>
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Data de Nascimento</label>
+                        <input type="date" name="data_nascimento" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;">
                     </div>
-
-                    {{-- Campos de Responsável Legal (Exibido apenas para menores de 12 anos) --}}
-                    <div class="form-group full" id="new_responsavel_fields" style="display: none; border: 1px dashed var(--line); padding: 16px; border-radius: 16px; background: rgba(24, 184, 190, 0.03); margin-top: 10px;">
-                        <h4 style="font-size: 0.9rem; font-weight: 700; color: var(--ink); margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
-                            <i class="fas fa-shield-halved" style="color: var(--accent)"></i> Dados do Responsável Legal (Menor de 12 anos)
-                        </h4>
-                        <div class="form-grid" style="gap: 12px;">
-                            <div class="form-group full">
-                                <label>Nome do Responsável</label>
-                                <input type="text" name="responsavel_nome" placeholder="Ex: Maria Silva">
-                            </div>
-                            <div class="form-group">
-                                <label>CPF do Responsável</label>
-                                <input type="text" name="responsavel_cpf" placeholder="000.000.000-00">
-                            </div>
-                            <div class="form-group">
-                                <label>Telefone do Responsável</label>
-                                <input type="text" name="responsavel_telefone" placeholder="(00) 00000-0000">
-                            </div>
-                        </div>
+                    <div class="form-group">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Modalidade</label>
+                        <select name="modalidade_atendimento" id="modalidade_select" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;" onchange="togglePlanFields(this.value, 'create')">
+                            <option value="avulso">Particular / Avulso</option>
+                            <option value="plano">Plano Odontológico</option>
+                        </select>
                     </div>
-                    <div class="form-group full">
-                        <label>Preferência de Lembrete</label>
-                        <select name="preferencia_lembrete">
+                    <div class="form-group" id="plan_select_group" style="display: none;">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Selecione o Plano</label>
+                        <select name="plano_id" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;">
+                            @foreach($planos as $plano)
+                                <option value="{{ $plano->id }}">{{ $plano->nome }} (R$ {{ number_format($plano->valor, 2, ',', '.') }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="form-group" style="grid-column: span 2;">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Preferência de Lembrete</label>
+                        <select name="preferencia_lembrete" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;">
                             <option value="whatsapp">WhatsApp</option>
                             <option value="sms">SMS</option>
                             <option value="email">E-mail</option>
                         </select>
                     </div>
-                    <div class="form-group full">
-                        <label>Forma de atendimento</label>
-                        <select name="modalidade_atendimento" id="new_modalidade_atendimento">
-                            <option value="avulso">Consulta avulsa</option>
-                            <option value="plano">Plano recorrente</option>
-                        </select>
-                    </div>
-                    <div class="plan-fields" id="new_plan_fields">
-                        <div class="form-group full">
-                            <label>Plano do paciente</label>
-                            <select name="plano_id" id="new_plano_id" class="plan-select" data-preview="new_plan_preview">
-                                <option value="">Selecione um plano</option>
-                                @foreach ($planos as $plano)
-                                    <option
-                                        value="{{ $plano->id }}"
-                                        data-price="{{ 'R$ ' . number_format((float) $plano->valor, 2, ',', '.') }}"
-                                        data-recurrence="{{ \App\Models\Plano::RECORRENCIAS[$plano->recorrencia] ?? ucfirst($plano->recorrencia) }}"
-                                        data-items='@json($plano->itens_inclusos ?? [])'
-                                    >
-                                        {{ $plano->nome }}
-                                    </option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label>Início do plano</label>
-                            <input type="date" name="plano_inicio" id="new_plano_inicio">
-                        </div>
-                        <div class="form-group">
-                            <label>Fim do plano</label>
-                            <input type="date" name="plano_fim" id="new_plano_fim">
-                        </div>
-                        <div class="plan-inclusions-preview" id="new_plan_preview">
-                            Selecione um plano para visualizar o que ele inclui.
-                        </div>
-                    </div>
-                    <div class="form-group full">
-                        <label>Observações Clínicas</label>
-                        <textarea name="observacoes" rows="3" placeholder="Alergias, restrições ou histórico relevante..."></textarea>
+                    <div class="form-group" style="grid-column: span 2;">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Observações Clínicas Fixas</label>
+                        <textarea name="observacoes" rows="2" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:10px; resize:vertical;" placeholder="Alergias, cuidados especiais, observações gerais..."></textarea>
                     </div>
                 </div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="ghost-button close-modal">Cancelar</button>
-                <button type="submit" class="primary-button">Cadastrar Paciente</button>
+            <div class="modal-footer" style="padding:16px 20px; border-top:1px solid #f1f5f9; display:flex; justify-content:flex-end; gap:10px;">
+                <button type="button" class="btn-secondary-action close-modal">Cancelar</button>
+                <button type="submit" class="btn-primary-teal">Salvar Paciente</button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- Modal Editar Paciente -->
+{{-- MODAL: EDITAR PACIENTE --}}
 <div class="modal-overlay" id="editPatientModal">
-    <div class="modal-card">
+    <div class="modal-card" style="max-width: 600px;">
         <div class="modal-head">
             <h3>Editar Paciente</h3>
             <button type="button" class="btn-close-modal close-modal"><i class="fas fa-times"></i></button>
         </div>
-        <form id="editPatientForm" method="POST" enctype="multipart/form-data">
+        <form id="editPatientForm" method="POST">
             @csrf
             @method('PUT')
             <div class="modal-body">
-                {{-- Área da Foto de Perfil --}}
-                <div class="form-group full" style="display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 20px; border-bottom: 1px solid var(--line); padding-bottom: 20px;">
-                    <label style="font-weight: 700; color: var(--ink);">Foto de Perfil</label>
-                    <div style="position: relative; width: 100px; height: 100px; border-radius: 50%; overflow: hidden; background: #eef7ff; border: 2px solid var(--accent); display: grid; place-items: center;" id="edit-photo-preview-container">
-                        <img id="edit-photo-preview" src="" style="width: 100%; height: 100%; object-fit: cover; display: none;">
-                        <i class="fas fa-user" id="edit-photo-placeholder" style="font-size: 3rem; color: var(--muted);"></i>
-                    </div>
-                    <div style="display: flex; gap: 10px;">
-                        <button type="button" class="ghost-button" onclick="triggerFileInput('edit')" style="padding: 6px 14px; font-size: 0.82rem;"><i class="fas fa-upload"></i> Upload</button>
-                        <button type="button" class="ghost-button" onclick="startWebcam('edit')" style="padding: 6px 14px; font-size: 0.82rem;"><i class="fas fa-camera"></i> Webcam</button>
-                    </div>
-                    <input type="file" name="foto_perfil_file" id="edit_foto_perfil_file" accept="image/*" style="display: none;" onchange="previewFile(this, 'edit')">
-                    <input type="hidden" name="foto_perfil_base64" id="edit_foto_perfil_base64">
-                    
-                    {{-- Vídeo e captura da Webcam --}}
-                    <div id="edit-webcam-container" style="display: none; flex-direction: column; align-items: center; gap: 10px; width: 100%; max-width: 320px; margin-top: 15px;">
-                        <video id="edit-webcam-video" autoplay playsinline style="width: 100%; max-width: 320px; height: 240px; border-radius: 12px; background: #000; transform: scaleX(-1);"></video>
-                        <div style="display: flex; gap: 8px;">
-                            <button type="button" class="primary-button" onclick="capturePhoto('edit')" style="padding: 6px 12px; font-size: 0.8rem;"><i class="fas fa-circle-dot"></i> Capturar</button>
-                            <button type="button" class="ghost-button" onclick="stopWebcam('edit')" style="padding: 6px 12px; font-size: 0.8rem;"><i class="fas fa-times"></i> Cancelar</button>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="form-grid">
-                    <div class="form-group full">
-                        <label>Nome Completo</label>
-                        <input type="text" name="nome" id="edit_nome" required>
+                <div class="form-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+                    <div class="form-group" style="grid-column: span 2;">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Nome Completo *</label>
+                        <input type="text" name="nome" id="edit_nome" required style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;">
                     </div>
                     <div class="form-group">
-                        <label>Celular / WhatsApp</label>
-                        <input type="text" name="celular" id="edit_celular" required>
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Celular / WhatsApp *</label>
+                        <input type="text" name="celular" id="edit_celular" required style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;">
                     </div>
                     <div class="form-group">
-                        <label>CPF</label>
-                        <input type="text" name="cpf" id="edit_cpf">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">CPF</label>
+                        <input type="text" name="cpf" id="edit_cpf" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;">
                     </div>
                     <div class="form-group">
-                        <label>E-mail</label>
-                        <input type="email" name="email" id="edit_email">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">E-mail</label>
+                        <input type="email" name="email" id="edit_email" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;">
                     </div>
                     <div class="form-group">
-                        <label>Data de Nascimento</label>
-                        <input type="date" name="data_nascimento" id="edit_data_nascimento" onchange="onBirthdateChange('edit')">
-                        <span id="edit_age_badge" style="font-size: 0.82rem; font-weight: 700; color: var(--accent); margin-top: 6px; display: none;"></span>
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Data de Nascimento</label>
+                        <input type="date" name="data_nascimento" id="edit_data_nascimento" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;">
                     </div>
-
-                    {{-- Campos de Responsável Legal (Exibido apenas para menores de 12 anos) --}}
-                    <div class="form-group full" id="edit_responsavel_fields" style="display: none; border: 1px dashed var(--line); padding: 16px; border-radius: 16px; background: rgba(24, 184, 190, 0.03); margin-top: 10px;">
-                        <h4 style="font-size: 0.9rem; font-weight: 700; color: var(--ink); margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
-                            <i class="fas fa-shield-halved" style="color: var(--accent)"></i> Dados do Responsável Legal (Menor de 12 anos)
-                        </h4>
-                        <div class="form-grid" style="gap: 12px;">
-                            <div class="form-group full">
-                                <label>Nome do Responsável</label>
-                                <input type="text" name="responsavel_nome" id="edit_responsavel_nome" placeholder="Ex: Maria Silva">
-                            </div>
-                            <div class="form-group">
-                                <label>CPF do Responsável</label>
-                                <input type="text" name="responsavel_cpf" id="edit_responsavel_cpf" placeholder="000.000.000-00">
-                            </div>
-                            <div class="form-group">
-                                <label>Telefone do Responsável</label>
-                                <input type="text" name="responsavel_telefone" id="edit_responsavel_telefone" placeholder="(00) 00000-0000">
-                            </div>
-                        </div>
+                    <div class="form-group">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Modalidade</label>
+                        <select name="modalidade_atendimento" id="edit_modalidade" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;" onchange="togglePlanFields(this.value, 'edit')">
+                            <option value="avulso">Particular / Avulso</option>
+                            <option value="plano">Plano Odontológico</option>
+                        </select>
                     </div>
-                    <div class="form-group full">
-                        <label>Preferência de Lembrete</label>
-                        <select name="preferencia_lembrete" id="edit_preferencia_lembrete">
+                    <div class="form-group" id="edit_plan_group" style="display: none;">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Plano</label>
+                        <select name="plano_id" id="edit_plano_id" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;">
+                            @foreach($planos as $plano)
+                                <option value="{{ $plano->id }}">{{ $plano->nome }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="form-group" style="grid-column: span 2;">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Preferência de Lembrete</label>
+                        <select name="preferencia_lembrete" id="edit_preferencia" style="width:100%; height:40px; padding:0 12px; border:1px solid #cbd5e1; border-radius:10px;">
                             <option value="whatsapp">WhatsApp</option>
                             <option value="sms">SMS</option>
                             <option value="email">E-mail</option>
                         </select>
                     </div>
-                    <div class="form-group full">
-                        <label>Forma de atendimento</label>
-                        <select name="modalidade_atendimento" id="edit_modalidade_atendimento">
-                            <option value="avulso">Consulta avulsa</option>
-                            <option value="plano">Plano recorrente</option>
-                        </select>
-                    </div>
-                    <div class="plan-fields" id="edit_plan_fields">
-                        <div class="form-group full">
-                            <label>Plano do paciente</label>
-                            <select name="plano_id" id="edit_plano_id" class="plan-select" data-preview="edit_plan_preview">
-                                <option value="">Selecione um plano</option>
-                                @foreach ($planos as $plano)
-                                    <option
-                                        value="{{ $plano->id }}"
-                                        data-price="{{ 'R$ ' . number_format((float) $plano->valor, 2, ',', '.') }}"
-                                        data-recurrence="{{ \App\Models\Plano::RECORRENCIAS[$plano->recorrencia] ?? ucfirst($plano->recorrencia) }}"
-                                        data-items='@json($plano->itens_inclusos ?? [])'
-                                    >
-                                        {{ $plano->nome }}
-                                    </option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label>Início do plano</label>
-                            <input type="date" name="plano_inicio" id="edit_plano_inicio">
-                        </div>
-                        <div class="form-group">
-                            <label>Fim do plano</label>
-                            <input type="date" name="plano_fim" id="edit_plano_fim">
-                        </div>
-                        <div class="plan-inclusions-preview" id="edit_plan_preview">
-                            Selecione um plano para visualizar o que ele inclui.
-                        </div>
-                    </div>
-                    <div class="form-group full">
-                        <label>Observações Clínicas</label>
-                        <textarea name="observacoes" id="edit_observacoes" rows="3"></textarea>
+                    <div class="form-group" style="grid-column: span 2;">
+                        <label style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:4px;">Observações</label>
+                        <textarea name="observacoes" id="edit_observacoes" rows="2" style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:10px; resize:vertical;"></textarea>
                     </div>
                 </div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="ghost-button close-modal">Cancelar</button>
-                <button type="submit" class="primary-button">Salvar Alterações</button>
+            <div class="modal-footer" style="padding:16px 20px; border-top:1px solid #f1f5f9; display:flex; justify-content:flex-end; gap:10px;">
+                <button type="button" class="btn-secondary-action close-modal">Cancelar</button>
+                <button type="submit" class="btn-primary-teal">Atualizar Paciente</button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- Modal Importar Pacientes -->
+{{-- MODAL: IMPORTAR PACIENTES --}}
 <div class="modal-overlay" id="importModal">
-    <div class="modal-card">
+    <div class="modal-card" style="max-width: 500px;">
         <div class="modal-head">
             <h3>Importar Pacientes</h3>
-            <button type="button" class="close-modal"><i class="fas fa-times"></i></button>
+            <button type="button" class="btn-close-modal close-modal"><i class="fas fa-times"></i></button>
         </div>
-        <form action="#" method="POST" enctype="multipart/form-data">
+        <form action="{{ route('pacientes.import') }}" method="POST" enctype="multipart/form-data">
             @csrf
             <div class="modal-body">
-                <div style="text-align: center; padding: 20px; border: 2px dashed var(--line); border-radius: 20px; background: #f8fbff;">
-                    <i class="fas fa-cloud-upload-alt" style="font-size: 3rem; color: var(--accent); margin-bottom: 16px; opacity: 0.6;"></i>
-                    <p style="font-weight: 700; margin-bottom: 8px;">Arraste sua planilha aqui</p>
-                    <p style="color: var(--muted); font-size: 0.88rem; margin-bottom: 20px;">Suporta arquivos .csv, .xlsx ou .xls</p>
-                    <input type="file" name="file" id="importFile" style="display: none;">
-                    <button type="button" class="ghost-button" onclick="document.getElementById('importFile').click()">Selecionar arquivo</button>
-                </div>
-                <div style="margin-top: 24px;">
-                    <a href="#" style="color: var(--accent-dark); font-weight: 700; text-decoration: none; font-size: 0.88rem;">
-                        <i class="fas fa-download" style="margin-right: 6px;"></i> Baixar planilha modelo
-                    </a>
+                <p style="font-size: 0.9rem; color: #64748b; margin-top:0;">Envie uma planilha nos formatos <strong>.CSV</strong> ou <strong>.XLSX</strong> contendo os dados dos pacientes.</p>
+                <div style="border: 2px dashed #cbd5e1; border-radius: 12px; padding: 24px; text-align: center; background: #f8fafc; cursor: pointer;" onclick="document.getElementById('importFileInput').click();">
+                    <i class="fas fa-file-arrow-up" style="font-size: 2rem; color: #0d9488; margin-bottom: 8px;"></i>
+                    <p style="font-size: 0.88rem; font-weight: 600; color: #334155; margin:0;">Clique para selecionar ou arraste o arquivo aqui</p>
+                    <span id="importFileName" style="display:block; font-size: 0.8rem; color: #0d9488; margin-top: 6px; font-weight: 700;"></span>
+                    <input type="file" name="arquivo" id="importFileInput" style="display: none;" accept=".csv, .xlsx, .xls" required onchange="document.getElementById('importFileName').innerText = this.files[0]?.name || '';">
                 </div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="ghost-button close-modal">Cancelar</button>
-                <button type="button" class="primary-button" onclick="window.showToast('Processamento de arquivos em desenvolvimento', 'fa-code')">Iniciar Importação</button>
+            <div class="modal-footer" style="padding:16px 20px; border-top:1px solid #f1f5f9; display:flex; justify-content:flex-end; gap:10px;">
+                <button type="button" class="btn-secondary-action close-modal">Cancelar</button>
+                <button type="submit" class="btn-primary-teal">Iniciar Importação</button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- Modal Segmentar -->
-<div class="modal-overlay" id="segmentModal">
-    <div class="modal-card">
-        <div class="modal-head">
-            <h3>Criar Nova Segmentação</h3>
-            <button type="button" class="close-modal"><i class="fas fa-times"></i></button>
-        </div>
-        <div class="modal-body">
-            <div class="form-group full">
-                <label>Nome da Segmentação</label>
-                <input type="text" placeholder="Ex: Pacientes Inativos 2023">
-            </div>
-            <div style="margin-top: 20px;">
-                <p style="font-weight: 700; font-size: 0.88rem; margin-bottom: 12px;">Regras do Segmento</p>
-                <div style="padding: 16px; background: #f8fbff; border-radius: 16px; border: 1px solid var(--line);">
-                    <p style="color: var(--muted); font-size: 0.84rem;">Utilize o construtor de regras para filtrar sua base dinamicamente.</p>
-                </div>
-            </div>
-        </div>
-        <div class="modal-footer">
-            <button type="button" class="ghost-button close-modal">Cancelar</button>
-            <button type="button" class="primary-button" onclick="window.showToast('Módulo de segmentação em desenvolvimento', 'fa-code')">Criar Segmento</button>
-        </div>
-    </div>
-</div>
-
-<!-- Modal Ver Paciente / Última Consulta -->
-<div class="modal-overlay" id="viewPatientModal">
-    <div class="modal-card">
-        <div class="modal-head">
-            <h3 id="view-patient-name">Detalhes do Paciente</h3>
-            <button type="button" class="btn-close-modal close-modal"><i class="fas fa-times"></i></button>
-        </div>
-        <div class="modal-body">
-            <div style="background: #f8fbff; border-radius: 20px; padding: 24px; border: 1px solid var(--line);">
-                <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 20px;">
-                    <i class="fas fa-clock-rotate-left" style="color: var(--accent); font-size: 1.2rem;"></i>
-                    <h4 style="font-size: 1.1rem; font-weight: 800;">Última Consulta</h4>
-                </div>
-                
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px;">
-                    <div>
-                        <small style="display: block; color: var(--muted); margin-bottom: 4px; font-weight: 700; text-transform: uppercase; font-size: 0.7rem;">Data</small>
-                        <span id="view-last-date" style="font-weight: 700; color: var(--ink);">--</span>
-                    </div>
-                    <div>
-                        <small style="display: block; color: var(--muted); margin-bottom: 4px; font-weight: 700; text-transform: uppercase; font-size: 0.7rem;">Profissional</small>
-                        <span id="view-last-dentist" style="font-weight: 700; color: var(--ink);">--</span>
-                    </div>
-                </div>
-
-                <div>
-                    <small style="display: block; color: var(--muted); margin-bottom: 8px; font-weight: 700; text-transform: uppercase; font-size: 0.7rem;">Notas Clínicas / Evolução</small>
-                    <div id="view-last-notes" style="background: white; border: 1px solid var(--line); border-radius: 12px; padding: 16px; font-size: 0.92rem; color: var(--ink); line-height: 1.6; min-height: 80px; white-space: pre-wrap; margin-bottom: 20px;">
-                        Nenhuma nota registrada.
-                    </div>
-                </div>
-
-                <div>
-                    <small style="display: block; color: var(--muted); margin-bottom: 8px; font-weight: 700; text-transform: uppercase; font-size: 0.7rem;">Procedimentos Realizados</small>
-                    <div id="view-last-procedures" style="display: flex; flex-wrap: wrap; gap: 8px;">
-                        <span style="color: var(--muted); font-size: 0.86rem; font-style: italic;">Nenhum procedimento registrado.</span>
-                    </div>
-                </div>
-            </div>
-
-            <div style="margin-top: 24px; text-align: center;">
-                <p style="color: var(--muted); font-size: 0.88rem;">Para ver o histórico completo de consultas, exames e documentos, acesse o prontuário completo.</p>
-            </div>
-        </div>
-        <div class="modal-footer">
-            <button type="button" class="ghost-button close-modal">Fechar</button>
-            <button type="button" class="primary-button" id="modal-btn-prontuario">Ir para Prontuário</button>
-        </div>
-    </div>
-</div>
+{{-- FORMULÁRIO OCULTO PARA EXCLUSÃO --}}
+<form id="deletePatientForm" method="POST" style="display: none;">
+    @csrf
+    @method('DELETE')
+</form>
 
 @push('scripts')
 <script>
     document.addEventListener('DOMContentLoaded', function() {
-        // Modal helpers
+        // Toggle de Filtros Avançados
+        const toggleFiltersBtn = document.getElementById('toggleFiltersBtn');
+        const advancedFiltersPanel = document.getElementById('advancedFiltersPanel');
+        if (toggleFiltersBtn && advancedFiltersPanel) {
+            toggleFiltersBtn.addEventListener('click', function() {
+                advancedFiltersPanel.classList.toggle('is-open');
+                toggleFiltersBtn.classList.toggle('is-active');
+            });
+        }
+
+        // Alternador Lista / Grade
+        const viewListBtn = document.getElementById('viewListBtn');
+        const viewGridBtn = document.getElementById('viewGridBtn');
+        const tableView = document.getElementById('patientsTableView');
+        const gridView = document.getElementById('patientsGridView');
+
+        if (viewListBtn && viewGridBtn && tableView && gridView) {
+            viewListBtn.addEventListener('click', function() {
+                viewListBtn.classList.add('is-active');
+                viewGridBtn.classList.remove('is-active');
+                tableView.style.display = 'block';
+                gridView.classList.remove('is-visible');
+            });
+
+            viewGridBtn.addEventListener('click', function() {
+                viewGridBtn.classList.add('is-active');
+                viewListBtn.classList.remove('is-active');
+                tableView.style.display = 'none';
+                gridView.classList.add('is-visible');
+            });
+        }
+
+        // Modais Gerais
         const openModal = (id) => {
             const modal = document.getElementById(id);
             if (modal) modal.classList.add('is-active');
         };
+
         const closeModal = (id) => {
             const modal = document.getElementById(id);
             if (modal) modal.classList.remove('is-active');
         };
 
-        // Triggers
         document.getElementById('openNewPatientModal')?.addEventListener('click', () => openModal('newPatientModal'));
         document.getElementById('openImportModal')?.addEventListener('click', () => openModal('importModal'));
-        document.getElementById('openSegmentModal')?.addEventListener('click', () => openModal('segmentModal'));
 
-        const escapeHtml = (value) => String(value ?? '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#039;');
-
-        const renderPlanPreview = (prefix) => {
-            const select = document.getElementById(`${prefix}_plano_id`);
-            const preview = document.getElementById(`${prefix}_plan_preview`);
-            if (!select || !preview) return;
-
-            const option = select.options[select.selectedIndex];
-            if (!option || !option.value) {
-                preview.innerHTML = 'Selecione um plano para visualizar o que ele inclui.';
-                return;
-            }
-
-            let items = [];
-            try {
-                items = JSON.parse(option.dataset.items || '[]');
-            } catch (error) {
-                items = [];
-            }
-
-            const price = option.dataset.price || 'R$ 0,00';
-            const recurrence = option.dataset.recurrence || 'Mensal';
-            const list = items.length
-                ? `<ul>${items.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
-                : '<span>Nenhum item incluso informado para este plano.</span>';
-
-            preview.innerHTML = `<strong>${escapeHtml(option.text.trim())} - ${escapeHtml(price)} / ${escapeHtml(recurrence)}</strong>${list}`;
-        };
-
-        const updatePlanFields = (prefix, clear = false) => {
-            const mode = document.getElementById(`${prefix}_modalidade_atendimento`);
-            const fields = document.getElementById(`${prefix}_plan_fields`);
-            const select = document.getElementById(`${prefix}_plano_id`);
-            const startsAt = document.getElementById(`${prefix}_plano_inicio`);
-            const endsAt = document.getElementById(`${prefix}_plano_fim`);
-            if (!mode || !fields) return;
-
-            const isPlan = mode.value === 'plano';
-            fields.classList.toggle('is-active', isPlan);
-
-            if (!isPlan && clear) {
-                if (select) select.value = '';
-                if (startsAt) startsAt.value = '';
-                if (endsAt) endsAt.value = '';
-            }
-
-            renderPlanPreview(prefix);
-        };
-
-        ['new', 'edit'].forEach(prefix => {
-            document.getElementById(`${prefix}_modalidade_atendimento`)?.addEventListener('change', () => updatePlanFields(prefix, true));
-            document.getElementById(`${prefix}_plano_id`)?.addEventListener('change', () => renderPlanPreview(prefix));
-            updatePlanFields(prefix);
-        });
-
-        // Dropdown Toggle for Filters
-        document.querySelectorAll('.dropdown-trigger').forEach(trigger => {
-            trigger.addEventListener('click', function(e) {
-                e.stopPropagation();
-                const menu = this.nextElementSibling;
-                
-                // Close others
-                document.querySelectorAll('.dropdown-menu.is-active').forEach(m => {
-                    if (m !== menu) m.classList.remove('is-active');
-                });
-                
-                menu.classList.toggle('is-active');
-            });
-        });
-
-        // View Toggle
-        document.querySelectorAll('.view-button').forEach(btn => {
-            btn.addEventListener('click', function() {
-                document.querySelectorAll('.view-button').forEach(b => b.classList.remove('active'));
-                this.classList.add('active');
-                
-                const view = this.dataset.view;
-                const tableShell = document.querySelector('.table-shell');
-                const patientsGrid = document.querySelector('.patients-grid');
-                
-                if (view === 'grid') {
-                    tableShell.classList.add('is-hidden');
-                    patientsGrid.classList.add('is-active');
-                } else {
-                    tableShell.classList.remove('is-hidden');
-                    patientsGrid.classList.remove('is-active');
-                }
-            });
-        });
-
-        // Edit Patient Modal
-        document.querySelectorAll('.edit-patient-btn').forEach(btn => {
-            btn.addEventListener('click', function() {
-                const patient = JSON.parse(this.dataset.patient);
-                const form = document.getElementById('editPatientForm');
-                
-                // Set form action
-                form.action = `/pacientes/${patient.id}`;
-                
-                // Fill fields
-                document.getElementById('edit_nome').value = patient.nome;
-                document.getElementById('edit_celular').value = patient.celular;
-                document.getElementById('edit_cpf').value = patient.cpf || '';
-                document.getElementById('edit_email').value = patient.email || '';
-                document.getElementById('edit_data_nascimento').value = patient.data_nascimento ? patient.data_nascimento.split('T')[0] : '';
-                document.getElementById('edit_preferencia_lembrete').value = patient.preferencia_lembrete || 'whatsapp';
-                document.getElementById('edit_modalidade_atendimento').value = patient.modalidade_atendimento || 'avulso';
-                document.getElementById('edit_plano_id').value = patient.plano_id || '';
-                document.getElementById('edit_plano_inicio').value = patient.plano_inicio ? patient.plano_inicio.split('T')[0] : '';
-                document.getElementById('edit_plano_fim').value = patient.plano_fim ? patient.plano_fim.split('T')[0] : '';
-                document.getElementById('edit_observacoes').value = patient.observacoes || '';
-                
-                // Limpar campos de webcam e base64 anteriores
-                document.getElementById('edit_foto_perfil_base64').value = '';
-                document.getElementById('edit_foto_perfil_file').value = '';
-                stopWebcam('edit');
-
-                // Visualização de foto de perfil
-                const previewImg = document.getElementById('edit-photo-preview');
-                const placeholder = document.getElementById('edit-photo-placeholder');
-                if (patient.foto_perfil) {
-                    previewImg.src = `/storage/${patient.foto_perfil}`;
-                    previewImg.style.display = 'block';
-                    placeholder.style.display = 'none';
-                } else {
-                    previewImg.src = '';
-                    previewImg.style.display = 'none';
-                    placeholder.style.display = 'block';
-                }
-
-                // Preencher campos de responsável legal
-                document.getElementById('edit_responsavel_nome').value = patient.responsavel_nome || '';
-                document.getElementById('edit_responsavel_cpf').value = patient.responsavel_cpf || '';
-                document.getElementById('edit_responsavel_telefone').value = patient.responsavel_telefone || '';
-
-                updatePlanFields('edit');
-                onBirthdateChange('edit');
-                
-                openModal('editPatientModal');
-            });
-        });
-
-        // Close modals on button click or overlay click
         document.querySelectorAll('.close-modal').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const modal = e.target.closest('.modal-overlay');
-                if (modal) modal.classList.remove('is-active');
-            });
-        });
-
-        document.querySelectorAll('.modal-overlay').forEach(overlay => {
-            overlay.addEventListener('click', (e) => {
-                if (e.target === overlay) overlay.classList.remove('is-active');
-            });
-        });
-
-        // Close dropdowns on click outside
-        document.addEventListener('click', () => {
-            document.querySelectorAll('.dropdown-menu.is-active').forEach(m => m.classList.remove('is-active'));
-        });
-
-        // View Patient Logic
-        document.querySelectorAll('.view-patient-btn').forEach(btn => {
             btn.addEventListener('click', function() {
-                const snapshot = JSON.parse(this.dataset.snapshot);
-                
-                // Update Sidebar
-                const avatar = document.getElementById('side-avatar');
-                const nome = document.getElementById('side-nome');
-                const age = document.getElementById('side-age');
-                const cpf = document.getElementById('side-cpf');
-                const celular = document.getElementById('side-celular');
-                const email = document.getElementById('side-email');
-                const lastDate = document.getElementById('side-last-date');
-                const nextDate = document.getElementById('side-next-date');
-                const sidePlanLabel = document.getElementById('side-plan-label');
-                const sidePlanItems = document.getElementById('side-plan-items');
-                const treatment = document.getElementById('side-treatment');
-                const obs = document.getElementById('side-obs');
-
-                if (avatar) {
-                    if (snapshot.foto_perfil) {
-                        avatar.innerHTML = `<img src="${snapshot.foto_perfil}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">`;
-                    } else {
-                        avatar.innerHTML = snapshot.initials;
-                    }
-                }
-                if (nome) nome.innerText = snapshot.nome;
-                if (age) age.innerText = snapshot.age;
-                if (cpf) cpf.innerText = snapshot.cpf ? ` • CPF ${snapshot.cpf}` : '';
-                if (celular) celular.innerText = snapshot.celular;
-                if (email) email.innerText = snapshot.email || 'Sem e-mail cadastrado';
-                if (lastDate) lastDate.innerText = snapshot.last_consulta_label;
-                if (nextDate) nextDate.innerText = snapshot.next_consulta_label;
-                if (sidePlanLabel) {
-                    sidePlanLabel.innerText = snapshot.modalidade_atendimento === 'plano'
-                        ? `Plano ${snapshot.plan_name} - ${snapshot.plan_value} / ${snapshot.plan_recurrence}`
-                        : 'Consulta avulsa';
-                }
-                if (sidePlanItems) {
-                    sidePlanItems.innerHTML = snapshot.modalidade_atendimento === 'plano' && snapshot.plan_items?.length
-                        ? snapshot.plan_items.map(item => `<li><i class="fas fa-check"></i><span>${escapeHtml(item)}</span></li>`).join('')
-                        : '';
-                }
-                if (treatment) treatment.innerText = snapshot.treatment;
-                if (obs) obs.innerText = snapshot.observacoes || 'Paciente com histórico consistente e acompanhamento recorrente pela equipe.';
-                
-                // Update Button
-                const prontuarioBtn = document.getElementById('side-btn-prontuario');
-                if (prontuarioBtn) {
-                    prontuarioBtn.onclick = () => window.location.href = `/pacientes/${snapshot.id}`;
-                }
-
-                // Show detailed modal
-                document.getElementById('view-patient-name').innerText = snapshot.nome;
-                document.getElementById('view-last-date').innerText = snapshot.last_consulta_label;
-                document.getElementById('view-last-dentist').innerText = snapshot.dentist;
-                document.getElementById('view-last-notes').innerText = snapshot.last_consulta_notes;
-
-                // Procedures
-                const procContainer = document.getElementById('view-last-procedures');
-                procContainer.innerHTML = '';
-                if (snapshot.last_consulta_procedures && snapshot.last_consulta_procedures.length > 0) {
-                    snapshot.last_consulta_procedures.forEach(proc => {
-                        const span = document.createElement('span');
-                        span.style.cssText = 'font-size: 0.78rem; background: #eef4fa; padding: 5px 12px; border-radius: 99px; color: #3b82f6; font-weight: 700; border: 1px solid rgba(59, 130, 246, 0.2); display: inline-flex; align-items: center; gap: 6px;';
-                        span.innerHTML = '<i class="fas fa-check" style="font-size: 0.65rem;"></i> ' + proc;
-                        procContainer.appendChild(span);
-                    });
-                } else {
-                    procContainer.innerHTML = '<span style="color: var(--muted); font-size: 0.86rem; font-style: italic;">Nenhum procedimento registrado nesta consulta.</span>';
-                }
-
-                // Modal Prontuario Button
-                const modalProntuarioBtn = document.getElementById('modal-btn-prontuario');
-                if (modalProntuarioBtn) {
-                    modalProntuarioBtn.onclick = () => window.location.href = `/pacientes/${snapshot.id}`;
-                }
-                
-                openModal('viewPatientModal');
+                this.closest('.modal-overlay')?.classList.remove('is-active');
             });
         });
 
-        // Show toast from session
-        @if(session('success'))
-            if (window.showToast) {
-                window.showToast("{{ session('success') }}", 'fa-check-circle');
+        // Fechar dropdowns de ação ao clicar fora
+        document.addEventListener('click', function(e) {
+            if (!e.target.closest('.action-dropdown-wrapper')) {
+                document.querySelectorAll('.actions-popover-menu').forEach(menu => {
+                    menu.classList.remove('is-visible');
+                });
             }
-        @endif
+        });
     });
 
-    // Funções auxiliares para Foto de Perfil e Webcam (Milestone 2)
-    function triggerFileInput(prefix) {
-        document.getElementById(prefix + '_foto_perfil_file').click();
+    // Toggle menu 3 pontos
+    function toggleActionMenu(button, event) {
+        event.stopPropagation();
+        const menu = button.nextElementSibling;
+        document.querySelectorAll('.actions-popover-menu').forEach(m => {
+            if (m !== menu) m.classList.remove('is-visible');
+        });
+        menu.classList.toggle('is-visible');
     }
 
-    function previewFile(input, prefix) {
-        const file = input.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onload = function(e) {
-                const previewImg = document.getElementById(prefix + '-photo-preview');
-                const placeholder = document.getElementById(prefix + '-photo-placeholder');
-                
-                previewImg.src = e.target.result;
-                previewImg.style.display = 'block';
-                placeholder.style.display = 'none';
-                
-                document.getElementById(prefix + '_foto_perfil_base64').value = '';
-                stopWebcam(prefix);
-            };
-            reader.readAsDataURL(file);
+    // DRAWER LATERAL: ABRIR E PREENCHER
+    let currentDrawerPatient = null;
+
+    function openPatientDrawer(snapshot) {
+        currentDrawerPatient = snapshot;
+        const drawer = document.getElementById('patientSlideoverDrawer');
+        const backdrop = document.getElementById('patientDrawerBackdrop');
+        if (!drawer || !backdrop) return;
+
+        // Preencher dados
+        const avatarBox = document.getElementById('drawerAvatar');
+        if (snapshot.foto_perfil) {
+            avatarBox.innerHTML = `<img src="${snapshot.foto_perfil}" alt="${snapshot.nome}">`;
+        } else {
+            avatarBox.innerText = snapshot.initials;
+        }
+
+        document.getElementById('drawerName').innerText = snapshot.nome;
+        document.getElementById('drawerAgeCpf').innerText = `${snapshot.age}${snapshot.cpf ? ' • CPF ' + snapshot.cpf : ''}`;
+
+        const statusBadge = document.getElementById('drawerStatusBadge');
+        statusBadge.className = `status-badge ${snapshot.status.class}`;
+        statusBadge.innerText = snapshot.status.label;
+
+        document.getElementById('drawerPhone').innerText = snapshot.celular || '—';
+        document.getElementById('drawerEmail').innerText = snapshot.email || 'Não informado';
+        document.getElementById('drawerReminderPref').innerText = snapshot.preferencia_lembrete || 'WhatsApp';
+
+        document.getElementById('drawerModalidade').innerText = snapshot.modalidade_atendimento === 'plano' ? 'Plano Odontológico' : 'Particular / Avulso';
+
+        const planDetails = document.getElementById('drawerPlanDetails');
+        if (snapshot.modalidade_atendimento === 'plano' && snapshot.plan_name) {
+            planDetails.style.display = 'flex';
+            document.getElementById('drawerPlanName').innerText = snapshot.plan_name;
+            document.getElementById('drawerPlanPriceRecurrence').innerText = `${snapshot.plan_value || ''} / ${snapshot.plan_recurrence || ''}`;
+        } else {
+            planDetails.style.display = 'none';
+        }
+
+        document.getElementById('drawerLastDate').innerText = snapshot.last_consulta_label || '—';
+        document.getElementById('drawerDentist').innerText = snapshot.dentist || 'Equipe Dentistry';
+        document.getElementById('drawerNextDate').innerText = snapshot.next_consulta_label !== '—' ? snapshot.next_consulta_label : 'Sem retorno agendado';
+
+        document.getElementById('drawerObservacoes').innerText = snapshot.observacoes || 'Nenhuma observação ou alerta clínico registrado para este paciente.';
+
+        // Links de Ação do Drawer
+        document.getElementById('drawerProntuarioBtn').href = `/pacientes/${snapshot.id}`;
+        document.getElementById('drawerAgendaBtn').href = `/agenda?patient_id=${snapshot.id}`;
+        
+        document.getElementById('drawerEditBtn').onclick = () => {
+            closePatientDrawer();
+            openEditPatientModal(snapshot);
+        };
+
+        // Abrir Drawer
+        backdrop.classList.add('is-open');
+        drawer.classList.add('is-open');
+    }
+
+    function closePatientDrawer() {
+        document.getElementById('patientDrawerBackdrop')?.classList.remove('is-open');
+        document.getElementById('patientSlideoverDrawer')?.classList.remove('is-open');
+    }
+
+    // Modal de Edição
+    function openEditPatientModal(patient) {
+        const modal = document.getElementById('editPatientModal');
+        const form = document.getElementById('editPatientForm');
+        if (!modal || !form) return;
+
+        form.action = `/pacientes/${patient.id}`;
+        document.getElementById('edit_nome').value = patient.nome || '';
+        document.getElementById('edit_celular').value = patient.celular || '';
+        document.getElementById('edit_cpf').value = patient.cpf || '';
+        document.getElementById('edit_email').value = patient.email || '';
+        document.getElementById('edit_data_nascimento').value = patient.data_nascimento || '';
+        document.getElementById('edit_preferencia').value = patient.preferencia_lembrete || 'whatsapp';
+        document.getElementById('edit_observacoes').value = patient.observacoes || '';
+
+        const modalidade = patient.modalidade_atendimento || 'avulso';
+        document.getElementById('edit_modalidade').value = modalidade;
+        togglePlanFields(modalidade, 'edit');
+        if (patient.plano_id) {
+            document.getElementById('edit_plano_id').value = patient.plano_id;
+        }
+
+        modal.classList.add('is-active');
+    }
+
+    function togglePlanFields(val, type) {
+        const group = document.getElementById(type === 'create' ? 'plan_select_group' : 'edit_plan_group');
+        if (group) {
+            group.style.display = (val === 'plano') ? 'block' : 'none';
         }
     }
 
-    const webcamStreams = {};
-
-    function startWebcam(prefix) {
-        const video = document.getElementById(prefix + '-webcam-video');
-        const container = document.getElementById(prefix + '-webcam-container');
-        
-        if (!video || !container) return;
-        
-        container.style.display = 'flex';
-        stopWebcam(prefix);
-        
-        navigator.mediaDevices.getUserMedia({ video: true, audio: false })
-            .then(function(stream) {
-                webcamStreams[prefix] = stream;
-                video.srcObject = stream;
-            })
-            .catch(function(err) {
-                console.error("Camera access error: ", err);
-                alert("Não foi possível acessar a câmera. Verifique se o navegador tem permissão ou se o endereço usa HTTPS/localhost.");
-                container.style.display = 'none';
-            });
+    // Confirmação de Exclusão
+    function confirmDeletePatient(id, name) {
+        if (confirm(`Tem certeza que deseja excluir o cadastro do paciente "${name}"? Esta ação não pode ser desfeita.`)) {
+            const form = document.getElementById('deletePatientForm');
+            form.action = `/pacientes/${id}`;
+            form.submit();
+        }
     }
 
-    function capturePhoto(prefix) {
-        const video = document.getElementById(prefix + '-webcam-video');
-        const previewImg = document.getElementById(prefix + '-photo-preview');
-        const placeholder = document.getElementById(prefix + '-photo-placeholder');
-        const base64Input = document.getElementById(prefix + '_foto_perfil_base64');
-        
-        if (!video || !previewImg || !placeholder || !base64Input) return;
-        
-        const canvas = document.createElement('canvas');
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 480;
-        
-        const ctx = canvas.getContext('2d');
-        ctx.translate(canvas.width, 0);
-        ctx.scale(-1, 1);
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        
-        const dataUrl = canvas.toDataURL('image/jpeg');
-        
-        previewImg.src = dataUrl;
-        previewImg.style.display = 'block';
-        placeholder.style.display = 'none';
-        
-        base64Input.value = dataUrl;
-        document.getElementById(prefix + '_foto_perfil_file').value = '';
-        
-        stopWebcam(prefix);
-    }
-
-    function stopWebcam(prefix) {
-        const stream = webcamStreams[prefix];
-        if (stream) {
-            stream.getTracks().forEach(track => track.stop());
-            delete webcamStreams[prefix];
-        }
-        
-        const video = document.getElementById(prefix + '-webcam-video');
-        if (video) video.srcObject = null;
-        
-        const container = document.getElementById(prefix + '-webcam-container');
-        if (container) container.style.display = 'none';
-    }
-
-    function onBirthdateChange(prefix) {
-        const input = document.getElementById(prefix + '_data_nascimento');
-        const badge = document.getElementById(prefix + '_age_badge');
-        const respFields = document.getElementById(prefix + '_responsavel_fields');
-        
-        if (!input || !input.value) {
-            if (badge) badge.style.display = 'none';
-            if (respFields) respFields.style.display = 'none';
-            return;
-        }
-        
-        const birthDate = new Date(input.value);
-        const today = new Date();
-        
-        let age = today.getFullYear() - birthDate.getFullYear();
-        const monthDiff = today.getMonth() - birthDate.getMonth();
-        if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
-            age--;
-        }
-        
-        if (badge) {
-            badge.innerText = `Idade calculada: ${age} ano${age !== 1 ? 's' : ''} (Perfil: ${age <= 12 ? 'Infantil' : 'Adulto'})`;
-            badge.style.display = 'inline-block';
-        }
-        
-        if (respFields) {
-            const respNome = document.getElementById(prefix + '_responsavel_nome');
-            if (age <= 12) {
-                respFields.style.display = 'block';
-                if (respNome) respNome.setAttribute('required', 'required');
-            } else {
-                respFields.style.display = 'none';
-                if (respNome) respNome.removeAttribute('required');
-            }
-        }
+    // Mudar paginação por página
+    function changePerPage(perPage) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('per_page', perPage);
+        url.searchParams.delete('page');
+        window.location.href = url.toString();
     }
 </script>
 @endpush

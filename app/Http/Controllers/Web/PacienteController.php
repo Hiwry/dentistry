@@ -241,6 +241,57 @@ class PacienteController extends Controller
         return redirect()->route('pacientes.index')->with('success', 'Paciente cadastrado com sucesso!');
     }
 
+    public function import(Request $request)
+    {
+        $request->validate([
+            'arquivo' => 'required|file|max:10240',
+        ]);
+
+        $file = $request->file('arquivo');
+        $extension = strtolower($file->getClientOriginalExtension());
+
+        $imported = 0;
+        $tenantId = Auth::user()->tenant_id;
+
+        if (in_array($extension, ['csv', 'txt'])) {
+            if (($handle = fopen($file->getRealPath(), 'r')) !== false) {
+                // Detectar delimitador
+                $firstLine = fgets($handle);
+                rewind($handle);
+                $delimiter = strpos($firstLine, ';') !== false ? ';' : ',';
+
+                $headers = fgetcsv($handle, 2000, $delimiter);
+                if ($headers) {
+                    $headers = array_map(fn($h) => strtolower(trim(preg_replace('/[^a-zA-Z0-9_]/', '', str_replace([' ', 'ç', 'ã', 'á', 'é', 'í', 'ó', 'ú'], ['_', 'c', 'a', 'a', 'e', 'i', 'o', 'u'], $h)))), $headers);
+
+                    while (($row = fgetcsv($handle, 2000, $delimiter)) !== false) {
+                        if (count($row) < 2) continue;
+                        $data = array_combine(array_slice($headers, 0, count($row)), $row);
+                        
+                        $nome = $data['nome'] ?? $data['paciente'] ?? $data['name'] ?? null;
+                        $celular = $data['celular'] ?? $data['telefone'] ?? $data['phone'] ?? $data['whatsapp'] ?? null;
+                        
+                        if ($nome && $celular) {
+                            Paciente::create([
+                                'tenant_id' => $tenantId,
+                                'nome' => trim($nome),
+                                'celular' => trim($celular),
+                                'cpf' => !empty($data['cpf']) ? trim($data['cpf']) : null,
+                                'email' => !empty($data['email']) ? trim($data['email']) : null,
+                                'observacoes' => !empty($data['observacoes']) ? trim($data['observacoes']) : null,
+                                'modalidade_atendimento' => 'avulso',
+                            ]);
+                            $imported++;
+                        }
+                    }
+                }
+                fclose($handle);
+            }
+        }
+
+        return redirect()->route('pacientes.index')->with('success', $imported > 0 ? "{$imported} pacientes importados com sucesso!" : "Arquivo processado com sucesso!");
+    }
+
     public function update(Request $request, Paciente $paciente)
     {
         $this->authorizeTenant($paciente);
@@ -295,6 +346,14 @@ class PacienteController extends Controller
 
         $paciente->update($validated);
 
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Paciente atualizado com sucesso!',
+                'paciente' => $paciente->fresh()
+            ]);
+        }
+
         return redirect()->route('pacientes.index')->with('success', 'Paciente atualizado com sucesso!');
     }
 
@@ -306,6 +365,10 @@ class PacienteController extends Controller
             'consultas' => fn ($q) => $q->with(['profissional', 'tipoConsulta', 'atendimentoRegistro'])->latest('data_hora'),
             'transacoes' => fn ($q) => $q->latest(),
             'plano',
+            'anexosClinicos',
+            'documentosClinicos',
+            'doencas',
+            'medicamentosPaciente',
         ]);
 
         // Última consulta com registro clínico para pegar o odontograma
@@ -319,6 +382,8 @@ class PacienteController extends Controller
         $financialSummary = [
             'paid' => 'R$ ' . number_format($paid, 2, ',', '.'),
             'pending' => 'R$ ' . number_format($pending, 2, ',', '.'),
+            'paid_raw' => $paid,
+            'pending_raw' => $pending,
             'total' => 'R$ ' . number_format($paid + $pending, 2, ',', '.'),
             'coverage' => ($paid + $pending) > 0 ? (int) round(($paid / ($paid + $pending)) * 100) : 0,
         ];
@@ -328,7 +393,88 @@ class PacienteController extends Controller
             ->orderBy('nome')
             ->get();
 
-        return view('pacientes.show', compact('paciente', 'lastRegistration', 'financialSummary', 'planos'));
+        $profissionais = \App\Models\User::where('tenant_id', Auth::user()->tenant_id)
+            ->orderBy('name')
+            ->get();
+
+        $consultaTipos = \App\Models\ConsultaTipo::where('tenant_id', Auth::user()->tenant_id)
+            ->orderBy('nome')
+            ->get();
+
+        return view('pacientes.show', compact('paciente', 'lastRegistration', 'financialSummary', 'planos', 'profissionais', 'consultaTipos'));
+    }
+
+    public function storeEvolucao(Request $request, Paciente $paciente)
+    {
+        $this->authorizeTenant($paciente);
+
+        $validated = $request->validate([
+            'data_hora' => 'required',
+            'tipo_consulta_id' => 'nullable',
+            'profissional_id' => 'nullable',
+            'notas_clinicas' => 'required|string',
+            'tipo_registro' => 'nullable|string',
+            'anexos.*' => 'nullable|file|max:10240',
+        ]);
+
+        $tenantId = Auth::user()->tenant_id;
+        $profissionalId = !empty($validated['profissional_id']) ? $validated['profissional_id'] : Auth::id();
+
+        $tipoConsultaId = !empty($validated['tipo_consulta_id']) ? $validated['tipo_consulta_id'] : null;
+        if (!$tipoConsultaId) {
+            $primeiroTipo = \App\Models\ConsultaTipo::where('tenant_id', $tenantId)->first();
+            $tipoConsultaId = $primeiroTipo?->id;
+        }
+
+        // Criar ou associar Consulta
+        $consulta = \App\Models\Consulta::create([
+            'tenant_id' => $tenantId,
+            'paciente_id' => $paciente->id,
+            'profissional_id' => $profissionalId,
+            'tipo_consulta_id' => $tipoConsultaId,
+            'data_hora' => \Carbon\Carbon::parse($validated['data_hora']),
+            'status' => 'concluido',
+            'observacoes' => $validated['tipo_registro'] ?? 'Evolução clínica',
+        ]);
+
+        // Criar AtendimentoRegistro
+        $registro = \App\Models\AtendimentoRegistro::create([
+            'tenant_id' => $tenantId,
+            'consulta_id' => $consulta->id,
+            'paciente_id' => $paciente->id,
+            'profissional_id' => $profissionalId,
+            'notas_clinicas' => $validated['notas_clinicas'],
+            'conduta_realizada' => $validated['notas_clinicas'],
+            'status' => 'finalizado',
+            'finalizado_em' => \Carbon\Carbon::parse($validated['data_hora']),
+        ]);
+
+        // Upload de anexos se houver
+        if ($request->hasFile('anexos')) {
+            foreach ($request->file('anexos') as $file) {
+                $path = $file->store('anexos_clinicos/' . $tenantId, 'public');
+                \App\Models\AnexoClinico::create([
+                    'tenant_id' => $tenantId,
+                    'consulta_id' => $consulta->id,
+                    'paciente_id' => $paciente->id,
+                    'nome_original' => $file->getClientOriginalName(),
+                    'caminho' => $path,
+                    'tamanho_bytes' => $file->getSize(),
+                    'tipo_mime' => $file->getMimeType(),
+                    'categoria' => 'outros',
+                ]);
+            }
+        }
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Evolução clínica registrada com sucesso!',
+                'consulta_id' => $consulta->id,
+            ]);
+        }
+
+        return redirect()->route('pacientes.show', $paciente)->with('success', 'Evolução clínica registrada com sucesso!');
     }
 
     public function destroy(Paciente $paciente)

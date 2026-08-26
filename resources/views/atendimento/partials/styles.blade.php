@@ -1,53 +1,945 @@
 <style>
-.care-page{display:grid;gap:18px;animation: fadeIn 0.4s ease-out;width:100%;max-width:100%;overflow-x:clip;}
-@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-.care-toolbar,.care-stat,.care-card{border-radius:28px;background:rgba(255,255,255,0.92);border:1px solid rgba(255,255,255,0.4);box-shadow: 0 10px 30px -5px rgba(0,0,0,0.05), 0 0 0 1px rgba(0,0,0,0.01);backdrop-filter:blur(16px);position:relative;overflow:hidden;}
-.care-toolbar::before, .care-stat::before, .care-card::before { content:''; position:absolute; inset:0; background: linear-gradient(135deg, rgba(255,255,255,0.2) 0%, transparent 100%); pointer-events:none; }
-.care-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px 12px 18px;flex-wrap:wrap}
-.care-toolbar-note{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.93rem;line-height:1.55}
-.care-toolbar-note i{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;color:var(--accent-dark);background:rgba(24,184,190,0.1);flex-shrink:0}
-.care-toolbar-actions,.patient-actions,.record-footer-actions{display:flex;align-items:center;gap:10px}
-.care-button{min-height:46px;padding:0 18px;border-radius:16px;border:1px solid rgba(210,223,240,0.94);background:rgba(255,255,255,0.8);backdrop-filter:blur(8px);display:inline-flex;align-items:center;justify-content:center;gap:10px;font-size:.92rem;font-weight:800;text-decoration:none;cursor:pointer;transition:all 0.2s cubic-bezier(0.4, 0, 0.2, 1);box-shadow: 0 2px 4px rgba(0,0,0,0.02);}
-.care-button:hover{transform:translateY(-2px);box-shadow: 0 6px 12px rgba(0,0,0,0.06);background:#fff;}.care-button:disabled{opacity:.55;cursor:not-allowed;transform:none}
-.care-button.is-secondary{color:var(--ink)}.care-button.is-primary{background:linear-gradient(135deg,var(--accent),var(--accent-dark));color:#fff;border-color:transparent;box-shadow:0 12px 24px rgba(24,184,190,0.25)}
-.care-button.is-primary:hover{box-shadow:0 16px 32px rgba(24,184,190,0.35);transform:translateY(-3px)}
-.care-button.is-danger{background:linear-gradient(135deg,#ef4444,#dc2626);color:#fff;border-color:transparent}
-.care-button.is-small{min-height:36px;padding:0 12px;font-size:.82rem;border-radius:12px}
-.care-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
-.care-stat{min-height:114px;padding:18px 20px;display:flex;align-items:center;gap:14px}
-.care-stat-icon{width:58px;height:58px;border-radius:18px;display:grid;place-items:center;font-size:1.3rem;flex-shrink:0}
-.care-stat-icon.teal{color:var(--accent-dark);background:rgba(24,184,190,0.1)}.care-stat-icon.blue{color:#2563eb;background:rgba(59,130,246,0.12)}
-.care-stat-icon.cyan{color:#0b7da5;background:rgba(32,194,214,0.12)}.care-stat-icon.orange{color:#f97316;background:rgba(249,115,22,0.12)}
-.care-stat-copy{min-width:0}.care-stat-copy span{display:block;color:var(--muted);font-size:.84rem;margin-bottom:6px}
-.care-stat-copy strong{display:block;font-size:clamp(1.2rem,2vw,1.95rem);line-height:1.08;letter-spacing:-.05em;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.care-stat-meta{display:inline-flex;align-items:center;gap:7px;font-size:.8rem;font-weight:700;color:var(--muted)}
-.care-stat-meta::before{content:'';width:7px;height:7px;border-radius:999px;background:#d0dbe8}.care-stat-meta.live::before{background:#10b981}.care-stat-meta.alert::before{background:#f97316}
-.care-layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:18px;align-items:start;width:100%;max-width:100%}
-.care-left,.care-center,.care-right{display:grid;gap:18px;min-width:0}.care-center{width:100%}.care-center > form{display:grid;gap:18px;min-width:0;width:100%}.care-card{overflow:hidden;min-width:0;width:100%}.card-pad{padding:18px}
-.card-title{font-size:1.08rem;letter-spacing:-.03em}.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
-.ghost-icon-button{width:36px;height:36px;border-radius:12px;border:1px solid rgba(214,226,241,0.92);background:#fff;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
-.patient-profile{display:flex;align-items:center;gap:14px;margin-bottom:14px}
-.patient-avatar{width:58px;height:58px;border-radius:999px;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),#1f6eea);color:#fff;font-size:1rem;font-weight:800;flex-shrink:0}
-.patient-name{font-size:1.36rem;letter-spacing:-.05em;margin-bottom:6px}.patient-meta{color:var(--muted);font-size:.84rem}
-.patient-contact-list,.history-list,.alerts-list,.timeline-list,.steps-list,.record-legend,.financial-summary-grid{display:grid;gap:10px}
-.patient-contact{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:.9rem}.patient-contact i{width:18px;color:var(--muted);text-align:center}
-.status-pill{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 10px;border-radius:999px;font-size:.74rem;font-weight:800;white-space:nowrap}
-.status-pill.live{color:var(--success);background:rgba(18,161,80,0.12)}.patient-status-wrap{margin:14px 0 16px}
-.patient-actions,.record-footer-actions{flex-wrap:wrap}.patient-actions .care-button,.record-footer-actions .care-button{flex:1 1 0}
-.history-item,.step-item,.signature-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:16px;background:rgba(247,250,255,0.92);border:1px solid rgba(224,233,244,0.92)}
-.history-main,.step-main,.signature-main{display:flex;align-items:center;gap:10px;min-width:0}
-.history-main i,.step-main i,.signature-main i{width:16px;color:var(--muted);text-align:center}
-.history-copy,.step-copy,.signature-copy{min-width:0}
-.history-copy strong,.step-copy strong,.signature-copy strong{display:block;font-size:.9rem;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.history-copy span,.step-copy span,.signature-copy span{display:block;color:var(--muted);font-size:.78rem;margin-top:4px}
-.history-link{display:inline-flex;align-items:center;gap:8px;margin-top:14px;color:var(--accent-dark);text-decoration:none;font-size:.88rem;font-weight:800}
-.alert-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:14px;font-size:.86rem;font-weight:700}
-.alert-item.warning{color:#b45309;background:rgba(251,191,36,0.12);border:1px solid rgba(245,158,11,0.24)}
-.alert-item.danger{color:#dc2626;background:rgba(254,226,226,0.78);border:1px solid rgba(248,113,113,0.26)}
-.alert-item.info{color:#2563eb;background:rgba(219,234,254,0.68);border:1px solid rgba(96,165,250,0.26)}
-.record-card-head{padding:18px 18px 6px}
-.record-tabs{display:flex;align-items:center;gap:18px;padding:6px 18px;border-bottom:1px solid rgba(223,233,244,0.92);overflow-x:auto;scrollbar-width:thin;min-height:48px;}
-.record-tab{position:relative;padding:0 0 12px;color:var(--muted);font-size:.88rem;font-weight:700;white-space:nowrap;cursor:pointer}
+/* ==========================================================================
+   Dentistry - Clinical Attendance Screen Modern Redesign (Pixel-Perfect)
+   ========================================================================== */
+
+.care-page {
+    display: grid;
+    gap: 14px;
+    animation: fadeIn 0.3s ease-out;
+    width: 100%;
+    max-width: 100%;
+    padding-bottom: 90px;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* ==========================================================================
+   Top Header Override / Navigation Trail
+   ========================================================================== */
+.care-top-trail {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.care-back-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    color: #475569;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    transition: all 0.15s ease;
+}
+
+.care-back-btn:hover {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+    color: #0f172a;
+}
+
+.care-breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.92rem;
+    font-weight: 700;
+}
+
+.care-breadcrumb a {
+    color: #64748b;
+    text-decoration: none;
+    transition: color 0.15s ease;
+}
+
+.care-breadcrumb a:hover {
+    color: #0d9488;
+}
+
+.care-breadcrumb .crumb-sep {
+    color: #cbd5e1;
+    font-weight: 400;
+}
+
+.care-breadcrumb .crumb-current {
+    color: #0f172a;
+}
+
+/* ==========================================================================
+   1. Attendance Summary Bar (Horizontal Compact Banner)
+   ========================================================================== */
+.care-summary-bar {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+.summary-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.patient-avatar-badge {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: #e0f2fe;
+    color: #0284c7;
+    font-size: 1.05rem;
+    font-weight: 800;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    letter-spacing: -0.02em;
+}
+
+.summary-details-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.summary-patient-name {
+    font-size: 1.22rem;
+    font-weight: 800;
+    color: #0f172a;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+}
+
+.summary-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.82rem;
+    color: #64748b;
+    flex-wrap: wrap;
+}
+
+.summary-meta-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.summary-meta-item i {
+    color: #94a3b8;
+    font-size: 0.78rem;
+}
+
+.meta-divider {
+    color: #cbd5e1;
+    font-size: 0.7rem;
+}
+
+.status-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.status-tag.scheduled,
+.status-tag.agendada {
+    background: #fef3c7;
+    color: #b45309;
+}
+
+.status-tag.live,
+.status-tag.em_atendimento {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.status-tag.confirmed,
+.status-tag.confirmada {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.status-tag.finished,
+.status-tag.realizada,
+.status-tag.finalizado {
+    background: #f1f5f9;
+    color: #475569;
+}
+
+.alert-incomplete-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: #fffbeb;
+    border: 1px solid #fef3c7;
+    color: #d97706;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.summary-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    position: relative;
+}
+
+.btn-whatsapp-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 38px;
+    padding: 0 14px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all 0.15s ease;
+}
+
+.btn-whatsapp-action:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+}
+
+.btn-whatsapp-action i {
+    color: #16a34a;
+    font-size: 0.95rem;
+}
+
+.btn-more-actions {
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #475569;
+    font-size: 1rem;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.btn-more-actions:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+    color: #0f172a;
+}
+
+.dropdown-actions-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    box-shadow: 0 10px 25px rgba(15, 23, 42, 0.1);
+    min-width: 200px;
+    padding: 6px 0;
+    z-index: 60;
+    display: none;
+}
+
+.dropdown-actions-menu.active {
+    display: block;
+}
+
+.dropdown-actions-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 14px;
+    color: #334155;
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-decoration: none;
+    background: transparent;
+    border: none;
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s ease;
+}
+
+.dropdown-actions-item:hover {
+    background: #f8fafc;
+    color: #0f172a;
+}
+
+.dropdown-actions-item.is-danger {
+    color: #dc2626;
+}
+
+.dropdown-actions-item.is-danger:hover {
+    background: #fef2f2;
+}
+
+/* ==========================================================================
+   2. Clinical Steps Navigation Bar
+   ========================================================================== */
+.care-steps-nav {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 3px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 14px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+    overflow-x: auto;
+    scrollbar-width: thin;
+    min-height: 48px;
+}
+
+.step-tab-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 11px 8px;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: #64748b;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+}
+
+.step-tab-btn:hover {
+    color: #0f172a;
+}
+
+.step-tab-btn.active {
+    color: #0d9488;
+    font-weight: 700;
+}
+
+.step-tab-btn.active::after {
+    content: '';
+    position: absolute;
+    bottom: -3px;
+    left: 4px;
+    right: 4px;
+    height: 2.5px;
+    background: #0d9488;
+    border-radius: 999px;
+}
+
+.step-dot-completed {
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: #ccfbf1;
+    color: #0d9488;
+    font-size: 0.62rem;
+    display: grid;
+    place-items: center;
+    font-weight: bold;
+}
+
+.step-dot-gray {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #cbd5e1;
+    display: inline-block;
+    margin-left: 2px;
+}
+
+.step-dot-pending {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #f59e0b;
+    display: inline-block;
+    margin-left: 2px;
+}
+
+.step-tab-more-wrap {
+    position: relative;
+    margin-left: auto;
+}
+
+.step-tab-more-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    color: #475569;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.step-tab-more-btn:hover {
+    background: #f8fafc;
+    color: #0f172a;
+}
+
+.step-more-dropdown {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 5px);
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    box-shadow: 0 10px 25px rgba(15, 23, 42, 0.1);
+    min-width: 165px;
+    padding: 6px 0;
+    z-index: 50;
+    display: none;
+}
+
+.step-more-dropdown.active {
+    display: block;
+}
+
+.step-more-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    color: #334155;
+    font-size: 0.82rem;
+    font-weight: 600;
+    background: transparent;
+    border: none;
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s ease;
+}
+
+.step-more-item:hover,
+.step-more-item.active {
+    background: #f0fdfa;
+    color: #0d9488;
+    font-weight: 700;
+}
+
+/* ==========================================================================
+   3. Main 2-Column Grid (Wide Form / ~310px Sidebar)
+   ========================================================================== */
+.care-main-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 14px;
+    align-items: start;
+    width: 100%;
+}
+
+.care-form-column {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+}
+
+.care-today-column {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+}
+
+/* ==========================================================================
+   4. Patient Data Card (Tab Paciente)
+   ========================================================================== */
+.care-patient-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 22px 26px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+.patient-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 22px;
+}
+
+.patient-card-title {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #0f172a;
+    letter-spacing: -0.01em;
+}
+
+.btn-edit-patient-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #0d9488;
+    font-size: 0.85rem;
+    font-weight: 600;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+}
+
+.btn-edit-patient-action:hover {
+    opacity: 0.8;
+}
+
+.patient-grid-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    row-gap: 24px;
+    column-gap: 36px;
+}
+
+.patient-field-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.patient-field-icon {
+    color: #94a3b8;
+    font-size: 1.1rem;
+    width: 20px;
+    text-align: center;
+    margin-top: 1px;
+    flex-shrink: 0;
+}
+
+.patient-field-content {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.patient-field-label {
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: #64748b;
+}
+
+.patient-field-value {
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: #0f172a;
+    word-break: break-word;
+}
+
+.patient-obs-section {
+    grid-column: 1 / -1;
+    margin-top: 6px;
+    padding-top: 18px;
+    border-top: 1px solid #f1f5f9;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+/* ==========================================================================
+   5. "Consulta de Hoje" Card (Right Column)
+   ========================================================================== */
+.care-today-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+.today-card-title {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 14px;
+    letter-spacing: -0.01em;
+}
+
+.today-info-list {
+    display: grid;
+}
+
+.today-info-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.today-info-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #475569;
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.today-info-label i {
+    color: #94a3b8;
+    font-size: 0.86rem;
+    width: 16px;
+    text-align: center;
+}
+
+.today-info-value {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.today-info-value.is-financial {
+    color: #0d9488;
+    font-weight: 700;
+}
+
+.btn-open-record-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 14px;
+    padding: 11px 14px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    color: #0284c7;
+    text-decoration: none;
+    font-size: 0.84rem;
+    font-weight: 600;
+    transition: all 0.15s ease;
+}
+
+.btn-open-record-link:hover {
+    background: #f0f9ff;
+    border-color: #bae6fd;
+    color: #0369a1;
+}
+
+.today-history-section {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid #f1f5f9;
+}
+
+.today-history-title {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 10px;
+}
+
+.today-history-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    background: #f8fafc;
+    border: 1px solid #eef2f6;
+    border-radius: 8px;
+    margin-bottom: 7px;
+    text-decoration: none;
+    color: #334155;
+    font-size: 0.8rem;
+    font-weight: 600;
+    transition: all 0.15s ease;
+}
+
+.today-history-row:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+.today-history-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.today-history-left i {
+    color: #94a3b8;
+    font-size: 0.78rem;
+}
+
+.today-history-row i.fa-chevron-right {
+    color: #cbd5e1;
+    font-size: 0.7rem;
+}
+
+/* ==========================================================================
+   6. Fixed Bottom Action Bar
+   ========================================================================== */
+.care-fixed-bottom-bar {
+    position: fixed;
+    bottom: 0;
+    left: var(--sidebar-width, 242px);
+    right: 0;
+    z-index: 80;
+    background: #ffffff;
+    border-top: 1px solid #e2e8f0;
+    padding: 12px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-shadow: 0 -3px 12px rgba(0, 0, 0, 0.03);
+}
+
+.bottom-autosave-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.autosave-check-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1.5px solid #0d9488;
+    color: #0d9488;
+    display: grid;
+    place-items: center;
+    font-size: 0.8rem;
+    flex-shrink: 0;
+}
+
+.autosave-check-icon.saving {
+    border-color: #0284c7;
+    color: #0284c7;
+}
+
+.autosave-check-icon.error {
+    border-color: #ef4444;
+    color: #ef4444;
+}
+
+.autosave-text-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.autosave-primary-text {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.autosave-secondary-text {
+    font-size: 0.74rem;
+    color: #64748b;
+}
+
+.bottom-actions-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+/* ==========================================================================
+   7. Form Group, Card & Modals Styles
+   ========================================================================== */
+.care-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 16px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.care-btn-secondary:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+}
+
+.care-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 18px;
+    border-radius: 8px;
+    border: none;
+    background: #0d9488;
+    color: #ffffff;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: none;
+    box-shadow: 0 2px 6px rgba(13, 148, 136, 0.2);
+    transition: all 0.15s ease;
+}
+
+.care-btn-primary:hover {
+    background: #0f766e;
+}
+
+.care-btn-primary:disabled,
+.care-btn-secondary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
+.care-card {
+    background: #ffffff;
+    border: 1px solid rgba(223, 233, 244, 0.95);
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 2px 10px rgba(87, 120, 162, 0.03);
+}
+
+.form-group {
+    display: grid;
+    gap: 7px;
+}
+
+.form-group label {
+    font-size: 0.82rem;
+    font-weight: 800;
+    color: #1e293b;
+}
+
+.care-textarea,
+.care-input {
+    width: 100%;
+    border-radius: 12px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #1e293b;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.care-textarea:focus,
+.care-input:focus {
+    border-color: #0d9488;
+    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
+}
+
+.care-textarea {
+    min-height: 52px;
+    padding: 12px 14px;
+    font-size: 0.88rem;
+    line-height: 1.5;
+    resize: vertical;
+}
+
+.care-input {
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+}
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(4px);
+    z-index: 1000;
+    display: none;
+    place-items: center;
+}
+
+.modal-overlay.active {
+    display: grid;
+}
+
+.modal-box {
+    background: #ffffff;
+    border-radius: 20px;
+    padding: 24px;
+    max-width: 580px;
+    width: 92%;
+    max-height: 86vh;
+    overflow-y: auto;
+    box-shadow: 0 20px 45px rgba(15, 23, 42, 0.18);
+}
+
+/* ==========================================================================
+   8. Responsive Adjustments
+   ========================================================================== */
+@media (max-width: 1100px) {
+    .care-main-grid {
+        grid-template-columns: 1fr;
+    }
+    .care-fixed-bottom-bar {
+        left: 0;
+    }
+}
+
+@media (max-width: 768px) {
+    .care-summary-bar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .summary-bar-right {
+        justify-content: flex-end;
+    }
+    .patient-grid-fields,
+    .form-row {
+        grid-template-columns: 1fr;
+    }
+    .care-fixed-bottom-bar {
+        padding: 10px 16px;
+    }
+    .bottom-autosave-wrap {
+        display: none;
+    }
+    .bottom-actions-group {
+        width: 100%;
+        justify-content: space-between;
+    }
+}
+
 .record-tab.active{color:var(--accent-dark)}.record-tab.active::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:999px;background:var(--accent)}
 .record-body{padding:18px;display:grid;gap:18px;min-width:0;width:100%;overflow:hidden}
 .form-group{display:grid;gap:8px}.form-group label,.section-title,.assessment-field span{font-size:.82rem;font-weight:800;color:var(--ink)}
